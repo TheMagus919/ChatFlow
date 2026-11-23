@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import pool from '../config/database';
-import * as conversationService
-from '../services/conversationService';
+import * as conversationService from '../services/conversationService';
+import { getConversationUsage } from '../services/conversationLimitService';
 
 export const getConversations = async (
   req: Request,
@@ -136,9 +136,24 @@ export const createConversation = async (
     );
 
   } catch (error) {
-      if (error instanceof Error && error.message === 'CUSTOMER_NOT_FOUND') {
+
+      if (
+        error instanceof Error &&
+        error.message === 'CUSTOMER_NOT_FOUND'
+      ) {
         return res.status(404).json({
+          code: 'CUSTOMER_NOT_FOUND',
           error: 'Customer not found'
+        });
+      }
+
+      if (
+        error instanceof Error &&
+        error.message === 'CONVERSATION_LIMIT_REACHED'
+      ) {
+        return res.status(403).json({
+          code: 'CONVERSATION_LIMIT_REACHED',
+          error: 'Alcanzaste el límite de conversaciones de tu plan.'
         });
       }
 
@@ -149,4 +164,44 @@ export const createConversation = async (
       });
     }
   
+};
+
+export const getConversationUsageController = async (
+  req: Request,
+  res: Response
+) => {
+
+  try {
+    const userId = req.user?.userId;
+
+    if (!userId) {
+      return res.status(401).json({
+        error: 'Unauthorized'
+      });
+    }
+
+    const usage = await getConversationUsage(userId);
+
+    return res.status(200).json({
+      success: true,
+      usage
+    });
+
+  } catch (error) {
+
+    if (
+      error instanceof Error &&
+      error.message === 'USER_NOT_FOUND'
+    ) {
+      return res.status(404).json({
+        error: 'User not found'
+      });
+    }
+
+    console.error('Error fetching conversation usage:', error);
+
+    return res.status(500).json({
+      error: 'Could not fetch conversation usage'
+    });
+  }
 };

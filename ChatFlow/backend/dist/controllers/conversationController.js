@@ -33,8 +33,9 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.createConversation = exports.getConversationById = exports.getConversations = void 0;
+exports.getConversationUsageController = exports.createConversation = exports.getConversationById = exports.getConversations = void 0;
 const conversationService = __importStar(require("../services/conversationService"));
+const conversationLimitService_1 = require("../services/conversationLimitService");
 const getConversations = async (req, res) => {
     try {
         const userId = req.user?.userId;
@@ -108,9 +109,18 @@ const createConversation = async (req, res) => {
         return res.status(201).json(conversation);
     }
     catch (error) {
-        if (error instanceof Error && error.message === 'CUSTOMER_NOT_FOUND') {
+        if (error instanceof Error &&
+            error.message === 'CUSTOMER_NOT_FOUND') {
             return res.status(404).json({
+                code: 'CUSTOMER_NOT_FOUND',
                 error: 'Customer not found'
+            });
+        }
+        if (error instanceof Error &&
+            error.message === 'CONVERSATION_LIMIT_REACHED') {
+            return res.status(403).json({
+                code: 'CONVERSATION_LIMIT_REACHED',
+                error: 'Alcanzaste el límite de conversaciones de tu plan.'
             });
         }
         console.error('Error creating conversation:', error);
@@ -120,3 +130,31 @@ const createConversation = async (req, res) => {
     }
 };
 exports.createConversation = createConversation;
+const getConversationUsageController = async (req, res) => {
+    try {
+        const userId = req.user?.userId;
+        if (!userId) {
+            return res.status(401).json({
+                error: 'Unauthorized'
+            });
+        }
+        const usage = await (0, conversationLimitService_1.getConversationUsage)(userId);
+        return res.status(200).json({
+            success: true,
+            usage
+        });
+    }
+    catch (error) {
+        if (error instanceof Error &&
+            error.message === 'USER_NOT_FOUND') {
+            return res.status(404).json({
+                error: 'User not found'
+            });
+        }
+        console.error('Error fetching conversation usage:', error);
+        return res.status(500).json({
+            error: 'Could not fetch conversation usage'
+        });
+    }
+};
+exports.getConversationUsageController = getConversationUsageController;

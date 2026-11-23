@@ -383,4 +383,31 @@
     </div>
 
   </div>
+  <div
+    class="conversation-limit-toast"
+    *ngIf="conversationLimitError">
+
+    <div class="toast-icon">
+      <i class="bi bi-exclamation-circle"></i>
+    </div>
+
+    <div class="toast-content">
+      <strong>Límite de conversaciones alcanzado</strong>
+
+      <p>
+        No podés iniciar una nueva conversación con tu plan actual.
+      </p>
+
+      <a routerLink="/pricing">
+        Mejorar mi plan
+      </a>
+    </div>
+
+    <button
+      type="button"
+      (click)="conversationLimitError = false">
+      <i class="bi bi-x"></i>
+    </button>
+
+  </div>
 </div>

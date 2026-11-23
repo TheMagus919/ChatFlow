@@ -2,7 +2,7 @@ import pool from '../config/database';
 import { getIO } from '../socket';
 import { NotificationService } from './notificationService';
 import { IncomingMessageDTO } from '../models/Message'
-
+import { checkConversationLimit } from './conversationLimitService';
 
 interface SendMessageDTO {
   content: string;
@@ -220,6 +220,252 @@ export const simulateIncoming = async (
   userId: number
 ) => {
 
+  let conversation: any = null;
+
+  // Si se recibió un ID, buscar exclusivamente esa conversación.
+  if (conversationId) {
+    const [rows]: any = await pool.query(
+      `
+      SELECT
+        c.id,
+        c.users_id,
+        c.customer_id,
+        cu.user_id,
+        cu.name
+      FROM conversations c
+      INNER JOIN customers cu
+        ON cu.id = c.customer_id
+      WHERE c.id = ?
+        AND c.users_id = ?
+        AND c.customer_id = ?
+        AND cu.user_id = ?
+      LIMIT 1
+      `,
+      [
+        conversationId,
+        userId,
+        customerId,
+        userId
+      ]
+    );
+
+    if (!rows.length) {
+      throw new Error('CONVERSATION_NOT_FOUND');
+    }
+
+    conversation = rows[0];
+
+  } else {
+
+    // Buscar si el cliente ya tiene una conversación.
+    const [rows]: any = await pool.query(
+      `
+      SELECT
+        c.id,
+        c.users_id,
+        c.customer_id,
+        cu.user_id,
+        cu.name
+      FROM conversations c
+      INNER JOIN customers cu
+        ON cu.id = c.customer_id
+      WHERE c.users_id = ?
+        AND c.customer_id = ?
+        AND cu.user_id = ?
+      LIMIT 1
+      `,
+      [
+        userId,
+        customerId,
+        userId
+      ]
+    );
+
+    if (rows.length) {
+      conversation = rows[0];
+    } else {
+
+      // No existe conversación: iniciar transacción.
+      const connection = await pool.getConnection();
+
+      try {
+        await connection.beginTransaction();
+
+        // Bloquear al usuario y consultar el límite.
+        const usage = await checkConversationLimit(
+          connection,
+          userId
+        );
+
+        // Verificar que el cliente pertenezca al usuario.
+        const [customerRows]: any = await connection.query(
+          `
+          SELECT id, name
+          FROM customers
+          WHERE id = ?
+            AND user_id = ?
+          LIMIT 1
+          `,
+          [
+            customerId,
+            userId
+          ]
+        );
+
+        if (!customerRows.length) {
+          throw new Error('CUSTOMER_NOT_FOUND');
+        }
+
+        // Repetir la búsqueda dentro de la transacción.
+        // Otra solicitud podría haber creado la conversación
+        // después de nuestra primera consulta.
+        const [existingRows]: any = await connection.query(
+          `
+          SELECT id, users_id, customer_id
+          FROM conversations
+          WHERE users_id = ?
+            AND customer_id = ?
+          LIMIT 1
+          `,
+          [
+            userId,
+            customerId
+          ]
+        );
+
+        if (existingRows.length) {
+          conversation = {
+            ...existingRows[0],
+            name: customerRows[0].name
+          };
+
+        } else {
+
+          if (usage.reached) {
+            throw new Error('CONVERSATION_LIMIT_REACHED');
+          }
+
+          const [insertResult]: any = await connection.query(
+            `
+            INSERT INTO conversations
+            (
+              customer_id,
+              users_id,
+              last_message,
+              last_message_at
+            )
+            VALUES (?, ?, ?, NOW())
+            `,
+            [
+              customerId,
+              userId,
+              content
+            ]
+          );
+
+          conversation = {
+            id: insertResult.insertId,
+            users_id: userId,
+            customer_id: customerId,
+            user_id: userId,
+            name: customerRows[0].name
+          };
+        }
+
+        await connection.commit();
+
+      } catch (error) {
+        await connection.rollback();
+        throw error;
+
+      } finally {
+        connection.release();
+      }
+    }
+  }
+
+  // La conversación existe o acaba de crearse.
+  // Los mensajes de conversaciones existentes no consumen cupo.
+  const [result]: any = await pool.query(
+    `
+    INSERT INTO messages
+    (
+      content,
+      direction,
+      status,
+      customer_id,
+      conversation_id
+    )
+    VALUES (?, 'incoming', 'delivered', ?, ?)
+    `,
+    [
+      content,
+      customerId,
+      conversation.id
+    ]
+  );
+
+  const message = {
+    id: result.insertId,
+    content,
+    customerId,
+    conversationId: conversation.id,
+    direction: 'incoming',
+    status: 'delivered',
+    created_at: new Date(),
+    delivered_at: new Date()
+  };
+
+  // Actualizar última actividad.
+  await pool.query(
+    `
+    UPDATE conversations
+    SET
+      last_message = ?,
+      last_message_at = NOW()
+    WHERE id = ?
+      AND users_id = ?
+    `,
+    [
+      content,
+      conversation.id,
+      userId
+    ]
+  );
+
+  // Socket.IO.
+  const io = getIO();
+
+  io.to(`conversation_${conversation.id}`).emit(
+    'new_message',
+    message
+  );
+
+  // Notificación.
+  const notificationService = new NotificationService();
+
+  await notificationService.create(
+    userId,
+    'Nuevo mensaje',
+    `${conversation.name} te envio un mensaje.`,
+    'message',
+    customerId
+  );
+
+  return message;
+};
+
+
+/*
+export const simulateIncoming = async (
+  {
+    content,
+    customerId,
+    conversationId
+  }: IncomingMessageDTO,
+  userId: number
+) => {
+
   // Buscar conversación existente.
   let conversations: any[];
 
@@ -404,4 +650,4 @@ export const simulateIncoming = async (
   );
 
   return message;
-};
+};*/

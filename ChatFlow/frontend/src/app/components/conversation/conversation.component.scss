@@ -961,3 +961,57 @@ body {
   background: #f5f7fb;
 
 }
+
+.conversation-limit-toast {
+  position: fixed;
+  right: 25px;
+  bottom: 25px;
+  z-index: 100000;
+
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+
+  width: min(390px, calc(100vw - 30px));
+  padding: 17px;
+
+  background: #ffffff;
+  border: 1px solid #f2d9a0;
+  border-radius: 12px;
+
+  box-shadow: 0 10px 35px rgba(0, 0, 0, 0.12);
+
+  .toast-icon {
+    color: #d69a27;
+    font-size: 21px;
+  }
+
+  .toast-content {
+    flex: 1;
+
+    strong {
+      color: #263044;
+      font-size: 13px;
+    }
+
+    p {
+      margin: 5px 0;
+      color: #8992a3;
+      font-size: 11px;
+    }
+
+    a {
+      color: #6759ff;
+      font-size: 12px;
+      font-weight: 700;
+      text-decoration: none;
+    }
+  }
+
+  button {
+    border: none;
+    background: transparent;
+    color: #8992a3;
+    cursor: pointer;
+  }
+}

@@ -815,3 +815,91 @@
 
   </div>
 </div>
+
+<!-- MODAL LÍMITE DE CONVERSACIONES -->
+<div
+  class="conversation-limit-overlay"
+  *ngIf="showConversationLimitModal && conversationUsage">
+
+  <div class="conversation-limit-modal">
+
+    <div class="limit-modal-icon">
+      <i class="bi bi-chat-square-text"></i>
+    </div>
+
+    <button
+      type="button"
+      class="limit-close"
+      (click)="closeConversationLimitModal()"
+      aria-label="Cerrar">
+      <i class="bi bi-x-lg"></i>
+    </button>
+
+    <span class="limit-eyebrow">
+      LÍMITE DE TU SUSCRIPCIÓN
+    </span>
+
+    <h2>Alcanzaste tu límite de conversaciones</h2>
+
+    <p class="limit-description">
+      Llegaste al máximo de conversaciones que permite tu plan.
+      Podés seguir trabajando con tus conversaciones actuales,
+      pero no podrás recibir nuevas hasta ampliar tu plan.
+    </p>
+
+    <div class="limit-usage">
+
+      <div class="limit-usage-header">
+        <span>Conversaciones utilizadas</span>
+
+        <strong>
+          {{ conversationUsage.used }}
+          /
+          {{ conversationUsage.limit }}
+        </strong>
+      </div>
+
+      <div class="limit-progress">
+        <div
+          class="limit-progress-bar"
+          [style.width.%]="conversationUsagePercentage">
+        </div>
+      </div>
+
+      <div class="limit-usage-footer">
+        <span>Plan {{ conversationPlanName }}</span>
+        <strong>{{ conversationUsagePercentage }}%</strong>
+      </div>
+
+    </div>
+
+    <div class="limit-warning">
+      <i class="bi bi-info-circle"></i>
+
+      <span>
+        Las conversaciones cerradas también cuentan para el límite.
+        El contador no se reinicia al cerrarlas.
+      </span>
+    </div>
+
+    <div class="limit-modal-actions">
+
+      <button
+        type="button"
+        class="limit-secondary-btn"
+        (click)="closeConversationLimitModal()">
+        Entendido
+      </button>
+
+      <button
+        type="button"
+        class="limit-primary-btn"
+        (click)="goToPricing()">
+        <i class="bi bi-arrow-up-circle"></i>
+        Mejorar mi plan
+      </button>
+
+    </div>
+
+  </div>
+</div>

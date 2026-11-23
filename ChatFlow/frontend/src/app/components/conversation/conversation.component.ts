@@ -68,6 +68,8 @@ implements OnInit, OnDestroy {
 
   unreadCount = 0;
 
+  conversationLimitError = false;
+
   @ViewChild('messagesContainer')
   messagesContainer!: ElementRef;
 
@@ -189,18 +191,23 @@ createConversation(customerId: number): void {
 
       next: (conversation) => {
 
-        this.conversations.unshift(
-          conversation
-        );
-
-        this.selectConversation(
-          conversation
-        );
-
+        this.conversations.unshift(conversation);
+        this.selectConversation(conversation);
+        this.conversationService.refreshUsage();
+        
       },
 
       error: (err) => {
         console.error(err);
+
+        if (err.status === 403 &&
+            err.error?.code === 'CONVERSATION_LIMIT_REACHED') {
+          this.conversationLimitError = true;
+          this.cdr.detectChanges();
+          return;
+        }
+
+        console.error('No se pudo crear la conversación:', err);
       }
 
     });

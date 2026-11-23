@@ -104,8 +104,8 @@ export class AuthService {
 
   isAuthenticated(): boolean {
     const isAuth = !!this.getToken();
-  console.log('🔐 isAuthenticated:', isAuth);  // ✅ DEBUG
-  return isAuth;
+    console.log('🔐 isAuthenticated:', isAuth);  // ✅ DEBUG
+    return isAuth;
   }
 
   isLoggedIn(): boolean {
@@ -170,8 +170,14 @@ export class AuthService {
       }
     );
   }
+  
   logout(): Observable<any> {
-
+    const userId = this.currentUserSubject.value?.id;
+    if (userId) {
+      sessionStorage.removeItem(
+        `chatflow_conversation_limit_notice_${userId}`
+      );
+    }
     this.removeLocalStorageItem(
       'chatflow_token'
     );

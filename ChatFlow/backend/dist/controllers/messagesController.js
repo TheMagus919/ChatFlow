@@ -165,6 +165,20 @@ const simulateIncoming = async (req, res) => {
                 error: 'Conversation not found'
             });
         }
+        if (error instanceof Error &&
+            error.message === 'CONVERSATION_LIMIT_REACHED') {
+            return res.status(403).json({
+                code: 'CONVERSATION_LIMIT_REACHED',
+                error: 'La cuenta alcanzó el límite de conversaciones de su plan.'
+            });
+        }
+        if (error instanceof Error &&
+            error.message === 'CUSTOMER_NOT_FOUND') {
+            return res.status(404).json({
+                code: 'CUSTOMER_NOT_FOUND',
+                error: 'Customer not found'
+            });
+        }
         return res.status(500).json({
             error: 'Error simulating incoming message'
         });

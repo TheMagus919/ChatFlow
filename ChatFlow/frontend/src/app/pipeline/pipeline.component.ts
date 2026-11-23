@@ -1,24 +1,8 @@
-import {
-  Component,
-  OnInit,
-  ChangeDetectorRef,
-  ElementRef,
-  ViewChild,
-  HostListener
-} from '@angular/core';
-
+import { Component, OnInit, ChangeDetectorRef, ElementRef, ViewChild, HostListener} from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-
-import {
-  CdkDragDrop,
-  moveItemInArray,
-  transferArrayItem,
-  CdkDrag,
-  CdkDropList,
-  DragDropModule
-} from '@angular/cdk/drag-drop';
-
+import { ConversationService, ConversationUsage} from '../services/conversation.service';
+import { CdkDragDrop, moveItemInArray, transferArrayItem, CdkDrag, CdkDropList, DragDropModule} from '@angular/cdk/drag-drop';
 import { environment } from '../../environments/environment';
 import { AuthService } from '../services/auth.service';
 import { Router, RouterLink, NavigationEnd } from '@angular/router';
@@ -30,6 +14,7 @@ import { NotificationService } from '../services/notification.service';
 import { Notification } from '../interfaces/notification.interface';
 import { ChatService } from '../services/chat.service';
 import { FormsModule } from '@angular/forms';
+
 @Component({
   selector: 'app-pipeline',
   standalone: true,
@@ -102,6 +87,13 @@ export class PipelineComponent implements OnInit {
   customersUsed = 0;
   renewalDate: string | null = null;
   subscriptionLoading = false;
+
+  // Límite de conversaciones
+  conversationUsage: ConversationUsage | null = null;
+  showConversationLimitModal = false;
+  conversationUsageLoading = false;
+
+private usageLoadedForUserId: number | null = null;
   private apiUrl = `${environment.apiUrl}/customers`;
   
   @ViewChild('notificationsContainer')
@@ -113,7 +105,8 @@ export class PipelineComponent implements OnInit {
     private cdr: ChangeDetectorRef,
     private router: Router,
     private notificationService: NotificationService,
-    private chatService: ChatService
+    private chatService: ChatService,
+    private conversationService: ConversationService
   ) {}
 
   ngOnInit(): void {
@@ -126,6 +119,10 @@ export class PipelineComponent implements OnInit {
       }
 
       this.currentUser = user;
+      if (this.usageLoadedForUserId !== user.id) {
+        this.usageLoadedForUserId = user.id;
+        this.loadConversationUsage();
+      }
       if (
         this.isTagsPage &&
         user.subscription !== 'pro' &&
@@ -135,6 +132,12 @@ export class PipelineComponent implements OnInit {
         return;
       }
       this.chatService.joinUserRoom(user.id);
+    });
+    this.conversationService.usage$.subscribe(usage => {
+      if (!usage) return;
+
+      this.conversationUsage = usage;
+      this.cdr.detectChanges();
     });
     this.router.events
     .pipe(
@@ -177,6 +180,80 @@ export class PipelineComponent implements OnInit {
   trackByFn(index: number, customer: PipelineCustomer): number {
     return customer.id || index;
   }
+  
+  loadConversationUsage(): void {
+    this.conversationUsageLoading = true;
+
+    this.conversationService.getUsage().subscribe({
+      next: (response) => {
+        this.conversationUsage = response.usage;
+        this.conversationService['usageSubject'].next(response.usage);
+        // Identificador de aviso para esta cuenta.
+        const noticeKey =
+          `chatflow_conversation_limit_notice_${this.currentUser.id}`;
+
+        // Comprobar si el aviso ya se mostró durante esta sesión.
+        const alreadyShown =
+          sessionStorage.getItem(noticeKey) === 'shown';
+
+        // Mostrar solamente si alcanzó el límite y todavía
+        // no se mostró el aviso durante esta sesión.
+        this.showConversationLimitModal =
+          response.usage.reached && !alreadyShown;
+
+        // Registrar que el aviso ya fue mostrado.
+        if (this.showConversationLimitModal) {
+          sessionStorage.setItem(noticeKey, 'shown');
+        }
+
+        this.conversationUsageLoading = false;
+        this.cdr.detectChanges();
+      },
+
+      error: (err) => {
+        console.error(
+          'Error loading conversation usage:',
+          err
+        );
+
+        this.conversationUsageLoading = false;
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  closeConversationLimitModal(): void {
+    this.showConversationLimitModal = false;
+  }
+
+  get conversationUsagePercentage(): number {
+    if (!this.conversationUsage ||
+        this.conversationUsage.limit <= 0) {
+      return 0;
+    }
+
+    return Math.min(
+      100,
+      Math.round(
+        (this.conversationUsage.used /
+          this.conversationUsage.limit) * 100
+      )
+    );
+  }
+
+  get conversationPlanName(): string {
+    switch (this.conversationUsage?.plan) {
+      case 'pro':
+        return 'Pro';
+
+      case 'business':
+        return 'Business';
+
+      default:
+        return 'Free';
+    }
+  }
+
   loadPipeline(): void {
   const token = this.authService.getToken();
 
