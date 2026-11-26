@@ -7,6 +7,7 @@ import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
 import { NotificationService } from '../../services/notification.service';
 import { Notification } from '../../interfaces/notification.interface';
+import { TagService } from '../../services/tag.service';
 
 @Component({
   selector: 'app-customer-list',
@@ -42,7 +43,18 @@ implements OnInit {
   unreadNotifications = 0;
   
   notifications: Notification[] = [];
-  
+
+  // Menú de acciones por cliente
+  activeMenuCustomerId: number | null = null;
+
+  // Modal de etiquetas
+  showTagsModal = false;
+  selectedCustomer: Customer | null = null;
+  availableTags: any[] = [];
+  customerTags: number[] = [];
+  savingTags = false;
+  tagsError = '';
+
   currentUser: {
       name: string;
       email: string;
@@ -59,7 +71,8 @@ implements OnInit {
     private cdr: ChangeDetectorRef,
     private authService: AuthService,
     private router: Router,
-    private notificationService: NotificationService
+    private notificationService: NotificationService,
+    private tagService: TagService
   ) {}
 
   ngOnInit(): void {
@@ -137,27 +150,23 @@ implements OnInit {
   }
 
   @HostListener('document:click', ['$event'])
-  onDocumentClick(
-    event: MouseEvent
-  ): void {
+  onDocumentClick(event: MouseEvent): void {
+    const target = event.target as HTMLElement;
 
-    if (!this.showNotifications) {
-      return;
+    // Cerrar menú de acciones si se hace clic afuera
+    if (!target.closest('.customer-actions')) {
+      this.activeMenuCustomerId = null;
     }
 
-    const clickedInside =
-      this.notificationsContainer
-        ?.nativeElement
-        .contains(event.target);
-
-    if (!clickedInside) {
-
+    // Cerrar notificaciones si se hace clic afuera
+    if (
+      this.showNotifications &&
+      !this.notificationsContainer?.nativeElement.contains(target)
+    ) {
       this.showNotifications = false;
-
-      this.cdr.detectChanges();
-
     }
 
+    this.cdr.detectChanges();
   }
 
   //NOTIFICACIONES Y USUARIO
@@ -280,5 +289,151 @@ implements OnInit {
 
   private enableScroll(): void {
     document.body.style.overflow = 'auto';
+  }
+
+  // ======================================
+  // MENÚ DE ACCIONES DE CADA CLIENTE
+  // ======================================
+
+  toggleCustomerMenu(customerId: number, event: MouseEvent): void {
+    event.stopPropagation();
+
+    this.activeMenuCustomerId =
+      this.activeMenuCustomerId === customerId
+        ? null
+        : customerId;
+  }
+
+  // ======================================
+  // CAMBIAR ESTADO DEL CLIENTE
+  // ======================================
+
+  changeCustomerStatus(
+    customer: Customer,
+    status: Customer['status']
+  ): void {
+    this.customerService.updateStatus(customer.id, status).subscribe({
+      next: (updatedCustomer) => {
+        customer.status = updatedCustomer.status;
+
+        this.activeMenuCustomerId = null;
+
+        this.cdr.detectChanges();
+      },
+      error: (err) => {
+        console.error('Error al cambiar el estado:', err);
+      }
+    });
+  }
+
+  // ======================================
+  // ABRIR MODAL DE ETIQUETAS
+  // ======================================
+
+  openCustomerTags(customer: Customer): void {
+    this.selectedCustomer = customer;
+    this.activeMenuCustomerId = null;
+
+    this.showTagsModal = true;
+    this.tagsError = '';
+    this.customerTags = [];
+
+    this.tagService.getAll().subscribe({
+      next: (response: any) => {
+        this.availableTags = (response?.data ?? response ?? []).map(
+          (tag: any) => ({
+            ...tag,
+            id: Number(tag.id)
+          })
+        );
+
+        this.customerService.getCustomerTags(customer.id).subscribe({
+          next: (tags: any[]) => {
+            this.customerTags = tags.map(
+              (tag: any) => Number(tag.id ?? tag.tagId)
+            );
+
+            this.cdr.detectChanges();
+          },
+          error: (err) => {
+            console.error('Error al cargar etiquetas del cliente:', err);
+            this.tagsError = 'No se pudieron cargar las etiquetas del cliente.';
+            this.cdr.detectChanges();
+          }
+        });
+      },
+      error: (err) => {
+        console.error('Error al cargar etiquetas:', err);
+        this.tagsError = 'No se pudieron cargar las etiquetas disponibles.';
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  // ======================================
+  // MARCAR / DESMARCAR ETIQUETAS
+  // ======================================
+
+  toggleCustomerTag(tagId: number): void {
+    const id = Number(tagId);
+
+    if (this.customerTags.includes(id)) {
+      this.customerTags = this.customerTags.filter(
+        currentId => currentId !== id
+      );
+    } else {
+      this.customerTags = [...this.customerTags, id];
+    }
+  }
+
+  // ======================================
+  // GUARDAR ETIQUETAS
+  // ======================================
+
+  saveCustomerTags(): void {
+    if (!this.selectedCustomer || this.savingTags) {
+      return;
+    }
+
+    this.savingTags = true;
+    this.tagsError = '';
+
+    this.customerService.updateTags(
+      this.selectedCustomer.id,
+      this.customerTags.map(String)
+    ).subscribe({
+      next: () => {
+        this.savingTags = false;
+        this.showTagsModal = false;
+        this.selectedCustomer = null;
+
+        // Recargar para actualizar los datos de la tabla
+        this.loadCustomers();
+
+        this.cdr.detectChanges();
+      },
+      error: (err) => {
+        console.error('Error al guardar etiquetas:', err);
+
+        this.savingTags = false;
+        this.tagsError =
+          err.error?.message ||
+          err.error?.error ||
+          'No se pudieron guardar las etiquetas.';
+
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  closeCustomerTagsModal(): void {
+    if (this.savingTags) {
+      return;
+    }
+
+    this.showTagsModal = false;
+    this.selectedCustomer = null;
+    this.customerTags = [];
+    this.tagsError = '';
   }
 }

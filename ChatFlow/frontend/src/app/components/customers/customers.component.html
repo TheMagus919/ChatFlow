@@ -94,6 +94,9 @@
     <div class="dashboard-navbar">
 
       <div class="navbar-left">
+        <div class="account-name" *ngIf="currentUser.name">
+          {{ currentUser.name }}
+        </div>
       </div>
 
       <div class="navbar-right">
@@ -267,31 +270,20 @@
       <table>
 
         <thead>
-
           <tr>
-
             <th>Nombre</th>
-
             <th>Teléfono</th>
-
             <th>Estado</th>
-
             <th>Creado</th>
-
+            <th class="actions-column">Acciones</th>
           </tr>
-
         </thead>
 
         <tbody>
 
-          <tr
-            *ngFor="
-              let customer
-              of customers
-            "
-          >
+          <tr *ngFor="let customer of customers">
 
-            <td>
+            <td class="customer-name">
               {{ customer.name }}
             </td>
 
@@ -300,23 +292,105 @@
             </td>
 
             <td>
-
               <span
                 class="status"
-                [ngClass]="customer.status"
-              >
+                [ngClass]="customer.status">
                 {{ getStatusLabel(customer.status) }}
               </span>
-
             </td>
 
             <td>
-              {{
-                customer.created_at
-                | date:'dd/MM/yyyy'
-              }}
+              {{ customer.created_at | date:'dd/MM/yyyy' }}
             </td>
 
+            <!-- ACCIONES -->
+            <td class="actions-column">
+
+              <div class="customer-actions">
+
+                <button
+                  type="button"
+                  class="customer-menu-button"
+                  title="Opciones del cliente"
+                  (click)="toggleCustomerMenu(customer.id, $event)">
+
+                  <i class="bi bi-three-dots-vertical"></i>
+
+                </button>
+
+                <div
+                  class="customer-dropdown"
+                  *ngIf="activeMenuCustomerId === customer.id"
+                  (click)="$event.stopPropagation()">
+
+                  <div class="dropdown-title">
+                    Cambiar estado
+                  </div>
+
+                  <button
+                    type="button"
+                    class="dropdown-option"
+                    (click)="changeCustomerStatus(customer, 'new')">
+                    <i class="bi bi-circle-fill status-dot new-dot"></i>
+                    Nuevo
+                  </button>
+
+                  <button
+                    type="button"
+                    class="dropdown-option"
+                    (click)="changeCustomerStatus(customer, 'in_conversation')">
+                    <i class="bi bi-circle-fill status-dot conversation-dot"></i>
+                    En conversación
+                  </button>
+
+                  <button
+                    type="button"
+                    class="dropdown-option"
+                    (click)="changeCustomerStatus(customer, 'won')">
+                    <i class="bi bi-circle-fill status-dot won-dot"></i>
+                    Vendido
+                  </button>
+
+                  <button
+                    type="button"
+                    class="dropdown-option"
+                    (click)="changeCustomerStatus(customer, 'lost')">
+                    <i class="bi bi-circle-fill status-dot lost-dot"></i>
+                    Perdido
+                  </button>
+
+                  <button
+                    type="button"
+                    class="dropdown-option"
+                    (click)="changeCustomerStatus(customer, 'closed')">
+                    <i class="bi bi-circle-fill status-dot closed-dot"></i>
+                    Cerrado
+                  </button>
+
+                  <div class="dropdown-divider"></div>
+
+                  <button
+                    type="button"
+                    class="dropdown-option tags-option"
+                    (click)="openCustomerTags(customer)">
+
+                    <i class="bi bi-tags"></i>
+                    Administrar etiquetas
+
+                  </button>
+
+                </div>
+
+              </div>
+
+            </td>
+
+          </tr>
+
+          <tr *ngIf="customers.length === 0">
+            <td colspan="5" class="empty-customers">
+              No se encontraron clientes.
+            </td>
           </tr>
 
         </tbody>
@@ -347,7 +421,7 @@
     <div class="profile-content">
 
       <p>
-        <strong>Nombre:</strong>
+        <strong>Nombre de la empresa:</strong>
         {{ currentUser.name }}
       </p>
 
@@ -365,6 +439,122 @@
         (click)="closeProfileModal()"
       >
         Cerrar
+      </button>
+
+    </div>
+
+  </div>
+
+</div>
+<!-- MODAL DE ETIQUETAS DEL CLIENTE -->
+<div
+  class="customer-tags-overlay"
+  *ngIf="showTagsModal"
+  (click)="closeCustomerTagsModal()">
+
+  <div
+    class="customer-tags-modal"
+    (click)="$event.stopPropagation()">
+
+    <div class="customer-tags-header">
+
+      <div>
+        <h2>Administrar etiquetas</h2>
+
+        <p *ngIf="selectedCustomer">
+          Cliente: <strong>{{ selectedCustomer.name }}</strong>
+        </p>
+      </div>
+
+      <button
+        type="button"
+        class="tags-modal-close"
+        (click)="closeCustomerTagsModal()">
+
+        <i class="bi bi-x-lg"></i>
+
+      </button>
+
+    </div>
+
+    <div class="customer-tags-body">
+
+      <div class="tags-modal-error" *ngIf="tagsError">
+        <i class="bi bi-exclamation-circle"></i>
+        {{ tagsError }}
+      </div>
+
+      <p class="tags-instruction">
+        Seleccioná las etiquetas que querés asignarle a este cliente.
+      </p>
+
+      <div
+        class="customer-available-tags"
+        *ngIf="availableTags.length > 0">
+
+        <label
+          class="customer-tag-option"
+          *ngFor="let tag of availableTags">
+
+          <input
+            type="checkbox"
+            [checked]="customerTags.includes(tag.id)"
+            (change)="toggleCustomerTag(tag.id)">
+
+          <span
+            class="customer-tag-preview"
+            [style.backgroundColor]="tag.color">
+
+            {{ tag.name }}
+
+          </span>
+
+          <i
+            class="bi bi-check-circle-fill selected-check"
+            *ngIf="customerTags.includes(tag.id)">
+          </i>
+
+        </label>
+
+      </div>
+
+      <div
+        class="no-available-tags"
+        *ngIf="availableTags.length === 0 && !tagsError">
+
+        No hay etiquetas disponibles.
+
+      </div>
+
+    </div>
+
+    <div class="customer-tags-footer">
+
+      <button
+        type="button"
+        class="tags-cancel-button"
+        [disabled]="savingTags"
+        (click)="closeCustomerTagsModal()">
+
+        Cancelar
+
+      </button>
+
+      <button
+        type="button"
+        class="tags-save-button"
+        [disabled]="savingTags || !!tagsError"
+        (click)="saveCustomerTags()">
+
+        <i class="bi bi-check-lg" *ngIf="!savingTags"></i>
+
+        <span
+          class="spinner-border spinner-border-sm"
+          *ngIf="savingTags">
+        </span>
+
+        {{ savingTags ? 'Guardando...' : 'Guardar cambios' }}
+
       </button>
 
     </div>

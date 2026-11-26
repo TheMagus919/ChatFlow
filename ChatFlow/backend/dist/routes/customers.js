@@ -7,7 +7,6 @@ const router = (0, express_1.Router)();
 const controller = new customerController_1.CustomerController();
 router.get('/', auth_1.authenticateToken, controller.getCustomers.bind(controller));
 router.get('/pipeline', auth_1.authenticateToken, controller.getByStatus.bind(controller));
-router.get('/pipeline', auth_1.authenticateToken, controller.getByStatus.bind(controller));
 router.patch('/:id/status', auth_1.authenticateToken, controller.updateStatus.bind(controller));
 router.post('/:customerId/tags', auth_1.authenticateToken, controller.assignTags.bind(controller));
 router.get('/:customerId/tags', auth_1.authenticateToken, controller.getCustomerTags.bind(controller));
