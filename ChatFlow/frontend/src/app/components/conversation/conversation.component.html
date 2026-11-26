@@ -23,6 +23,16 @@
         <img [src]="'clientes.png'" alt="Clientes" class="menu-icon">Clientes
       </a>
 
+      <a
+        *ngIf="currentUser.subscription === 'pro' || currentUser.subscription === 'business'"
+        routerLink="/tags"
+        class="menu-item">
+
+        <i class="bi bi-tags menu-icon"></i>
+        <span>Etiquetas</span>
+
+      </a>
+
       <a routerLink="/stats" class="menu-item">
         <img [src]="'estadisticas.png'" alt="Estadisticas" class="menu-icon">Estadisticas
       </a>

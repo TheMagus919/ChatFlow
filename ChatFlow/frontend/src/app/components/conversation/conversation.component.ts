@@ -70,6 +70,17 @@ implements OnInit, OnDestroy {
 
   conversationLimitError = false;
 
+  currentUser: {
+    id: number;
+    name: string;
+    email: string;
+    subscription: 'free' | 'pro' | 'business';
+  } = {
+    id: 0,
+    name: '',
+    email: '',
+    subscription: 'free'
+  };
   @ViewChild('messagesContainer')
   messagesContainer!: ElementRef;
 
@@ -87,7 +98,11 @@ implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
-
+    this.authService.currentUser$.subscribe(user => {
+      if (user) {
+        this.currentUser = user;
+      }
+    });
     this.chatService.connect();
 
     this.connected = true;

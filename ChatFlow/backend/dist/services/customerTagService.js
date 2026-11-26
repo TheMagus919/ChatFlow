@@ -27,6 +27,7 @@ class CustomerTagService {
         const connection = await database_1.default.getConnection();
         try {
             await connection.beginTransaction();
+            // Verificar que el cliente pertenezca al usuario
             const [customerRows] = await connection.execute(`
         SELECT id
         FROM customers
@@ -41,18 +42,35 @@ class CustomerTagService {
                 const placeholders = normalizedTagIds
                     .map(() => '?')
                     .join(', ');
+                // Verificar que las etiquetas estén permitidas
                 const [tagRows] = await connection.execute(`
-          SELECT id
-          FROM tags
-          WHERE id IN (${placeholders})
-            AND (user_id IS NULL OR user_id = ?)
-          `, [...normalizedTagIds, userIdNumber]);
+          SELECT t.id
+          FROM tags t
+          WHERE t.id IN (${placeholders})
+            AND (
+              t.user_id IS NULL
+              OR (
+                t.user_id = ?
+                AND EXISTS (
+                  SELECT 1
+                  FROM users u
+                  WHERE u.id = ?
+                    AND LOWER(u.subscription) IN ('pro', 'business')
+                )
+              )
+            )
+          `, [
+                    ...normalizedTagIds,
+                    userIdNumber,
+                    userIdNumber
+                ]);
                 const existingTagIds = new Set(tagRows.map((tag) => String(tag.id)));
                 const invalidTagIds = normalizedTagIds.filter(tagId => !existingTagIds.has(tagId));
                 if (invalidTagIds.length > 0) {
-                    throw new Error('One or more tags are invalid');
+                    throw new Error('TAG_PLAN_RESTRICTED');
                 }
             }
+            // Reemplazar las etiquetas asignadas al cliente
             await connection.execute(`
         DELETE FROM customer_tags
         WHERE customer_id = ?
@@ -127,9 +145,25 @@ class CustomerTagService {
         ON ct.customer_id = c.id
       WHERE c.id = ?
         AND c.user_id = ?
-        AND (t.user_id IS NULL OR t.user_id = ?)
+        AND (
+          t.user_id IS NULL
+          OR (
+            t.user_id = ?
+            AND EXISTS (
+              SELECT 1
+              FROM users u
+              WHERE u.id = ?
+                AND LOWER(u.subscription) IN ('pro', 'business')
+            )
+          )
+        )
       ORDER BY t.name ASC
-      `, [customerIdNumber, userIdNumber, userIdNumber]);
+      `, [
+            customerIdNumber,
+            userIdNumber,
+            userIdNumber,
+            userIdNumber
+        ]);
         return Array.isArray(rows) ? rows : [];
     }
 }

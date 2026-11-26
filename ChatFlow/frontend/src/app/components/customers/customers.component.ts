@@ -8,6 +8,8 @@ import { AuthService } from '../../services/auth.service';
 import { NotificationService } from '../../services/notification.service';
 import { Notification } from '../../interfaces/notification.interface';
 import { TagService } from '../../services/tag.service';
+import { HttpClient } from '@angular/common/http';
+import { environment } from '../../../environments/environment';
 
 @Component({
   selector: 'app-customer-list',
@@ -38,8 +40,6 @@ implements OnInit {
 
   showNotifications = false;
   
-  showProfileModal = false;
-  
   unreadNotifications = 0;
   
   notifications: Notification[] = [];
@@ -54,15 +54,51 @@ implements OnInit {
   customerTags: number[] = [];
   savingTags = false;
   tagsError = '';
+  
+  showProfileModal = false;
+
+  editProfileMode = false;
+  changePasswordMode = false;
+
+  profileForm = {
+    name: '',
+    email: ''
+  };
+
+  profileLoading = false;
+  profileMessage = '';
+  profileError = '';
+
+  passwordForm = {
+    currentPassword: '',
+    newPassword: '',
+    confirmPassword: ''
+  };
+
+  passwordLoading = false;
+  passwordMessage = '';
+  passwordError = '';
 
   currentUser: {
-      name: string;
-      email: string;
-    } = {
-      name: '',
-      email: ''
-    };
-  
+    id: number;
+    name: string;
+    email: string;
+    subscription: 'free' | 'pro' | 'business';
+  } = {
+    id: 0,
+    name: '',
+    email: '',
+    subscription: 'free'
+  };
+
+  // Información de suscripción
+  subscriptionPlan = 'free';
+  subscriptionStatus = 'inactive';
+  customersLimit = 10;
+  customersUsed = 0;
+  renewalDate: string | null = null;
+  subscriptionLoading = false;
+
   @ViewChild('notificationsContainer')
   notificationsContainer!: ElementRef;
 
@@ -72,7 +108,8 @@ implements OnInit {
     private authService: AuthService,
     private router: Router,
     private notificationService: NotificationService,
-    private tagService: TagService
+    private tagService: TagService,
+    private http: HttpClient
   ) {}
 
   ngOnInit(): void {
@@ -176,15 +213,317 @@ implements OnInit {
   }
 
   openProfileModal(): void {
-    this.showProfileModal = true;
-    this.disableScroll();
+    this.profileLoading = true;
+    this.profileError = '';
+    this.profileMessage = '';
+
+    this.authService.getMe().subscribe({
+      next: (user) => {
+        this.currentUser = user;
+
+        this.profileForm = {
+          name: user.name,
+          email: user.email
+        };
+
+        this.editProfileMode = false;
+        this.changePasswordMode = false;
+
+        this.loadCurrentSubscription();
+        this.loadCustomersUsage();
+
+        this.profileLoading = false;
+        this.showProfileModal = true;
+        this.disableScroll();
+
+        this.cdr.detectChanges();
+      },
+
+      error: (err) => {
+        this.profileLoading = false;
+        this.profileError =
+          err?.error?.message ||
+          'No se pudieron cargar los datos del perfil.';
+
+        this.showProfileModal = true;
+        this.disableScroll();
+
+        this.cdr.detectChanges();
+      }
+    });
   }
 
   closeProfileModal(): void {
     this.showProfileModal = false;
+    this.editProfileMode = false;
+    this.changePasswordMode = false;
     this.enableScroll();
   }
 
+  startEditProfile(): void {
+    this.profileForm = {
+      name: this.currentUser.name,
+      email: this.currentUser.email
+    };
+
+    this.editProfileMode = true;
+    this.profileMessage = '';
+    this.profileError = '';
+  }
+
+  cancelEditProfile(): void {
+    this.profileForm = {
+      name: this.currentUser.name,
+      email: this.currentUser.email
+    };
+
+    this.editProfileMode = false;
+    this.profileMessage = '';
+    this.profileError = '';
+  }
+
+  saveProfile(): void {
+    const name = this.profileForm.name.trim();
+
+    if (name.length < 2) {
+      this.profileError = 'El nombre debe tener al menos 2 caracteres.';
+      this.profileMessage = '';
+      return;
+    }
+
+    if (name.length > 100) {
+      this.profileError = 'El nombre no puede superar los 100 caracteres.';
+      this.profileMessage = '';
+      return;
+    }
+
+    this.profileLoading = true;
+    this.profileError = '';
+    this.profileMessage = '';
+
+    this.authService.updateProfile(name).subscribe({
+      next: (user) => {
+        this.currentUser = user;
+
+        this.profileForm = {
+          name: user.name,
+          email: user.email
+        };
+
+        this.editProfileMode = false;
+        this.profileLoading = false;
+        this.profileMessage = 'Perfil actualizado correctamente.';
+
+        this.cdr.detectChanges();
+      },
+
+      error: (err) => {
+        this.profileLoading = false;
+        this.profileError =
+          err?.error?.error ||
+          err?.error?.message ||
+          'No se pudo actualizar el perfil.';
+
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  openChangePassword(): void {
+    this.changePasswordMode = true;
+
+    this.passwordForm = {
+      currentPassword: '',
+      newPassword: '',
+      confirmPassword: ''
+    };
+
+    this.passwordMessage = '';
+    this.passwordError = '';
+  }
+
+  cancelChangePassword(): void {
+    this.changePasswordMode = false;
+
+    this.passwordForm = {
+      currentPassword: '',
+      newPassword: '',
+      confirmPassword: ''
+    };
+
+    this.passwordMessage = '';
+    this.passwordError = '';
+  }
+
+  savePassword(): void {
+    const currentPassword = this.passwordForm.currentPassword.trim();
+    const newPassword = this.passwordForm.newPassword.trim();
+    const confirmPassword = this.passwordForm.confirmPassword.trim();
+
+    this.passwordError = '';
+    this.passwordMessage = '';
+
+    if (!currentPassword) {
+      this.passwordError = 'Ingresá tu contraseña actual.';
+      return;
+    }
+
+    if (newPassword.length < 6) {
+      this.passwordError =
+        'La nueva contraseña debe tener al menos 6 caracteres.';
+      return;
+    }
+
+    if (newPassword !== confirmPassword) {
+      this.passwordError = 'Las contraseñas nuevas no coinciden.';
+      return;
+    }
+
+    if (currentPassword === newPassword) {
+      this.passwordError =
+        'La nueva contraseña debe ser diferente a la actual.';
+      return;
+    }
+
+    this.passwordLoading = true;
+
+    this.authService.changePassword(
+      currentPassword,
+      newPassword
+    ).subscribe({
+      next: () => {
+        this.passwordLoading = false;
+        this.passwordMessage =
+          'Contraseña actualizada correctamente.';
+
+        this.passwordForm = {
+          currentPassword: '',
+          newPassword: '',
+          confirmPassword: ''
+        };
+
+        this.cdr.detectChanges();
+      },
+
+      error: (err) => {
+        this.passwordLoading = false;
+        this.passwordError =
+          err?.error?.message ||
+          'No se pudo cambiar la contraseña.';
+
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  loadCurrentSubscription(): void {
+    this.subscriptionLoading = true;
+
+    this.http.get<any>(
+      `${environment.apiUrl}/subscriptions/current`,
+      {
+        headers: {
+          Authorization: `Bearer ${this.authService.getToken() || ''}`
+        }
+      }
+    ).subscribe({
+      next: (response) => {
+        this.subscriptionPlan = response.plan || 'free';
+        this.subscriptionStatus = response.status || 'inactive';
+        this.customersLimit = Number(response.customersLimit) || 10;
+        this.renewalDate = response.renewalDate || null;
+
+        this.subscriptionLoading = false;
+        this.cdr.detectChanges();
+      },
+
+      error: () => {
+        this.subscriptionLoading = false;
+        this.subscriptionPlan = this.currentUser.subscription || 'free';
+        this.customersLimit = 10;
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  loadCustomersUsage(): void {
+    this.http.get<any[]>(
+      `${environment.apiUrl}/customers/pipeline`,
+      {
+        headers: {
+          Authorization: `Bearer ${this.authService.getToken() || ''}`
+        }
+      }
+    ).subscribe({
+      next: (customers) => {
+        this.customersUsed = customers.length;
+        this.cdr.detectChanges();
+      },
+      error: (err) => {
+        console.error('Error al cargar uso de clientes:', err);
+      }
+    });
+  }
+
+  goToPricing(): void {
+    this.enableScroll();
+    this.router.navigate(['/pricing']);
+  }
+
+  get subscriptionPlanName(): string {
+    switch (this.subscriptionPlan) {
+      case 'pro':
+        return 'Pro';
+      case 'business':
+        return 'Business';
+      default:
+        return 'Gratis';
+    }
+  }
+
+  get subscriptionStatusName(): string {
+    switch (this.subscriptionStatus) {
+      case 'active':
+        return 'Activa';
+      case 'cancelled':
+        return 'Cancelada';
+      case 'past_due':
+        return 'Pago pendiente';
+      case 'inactive':
+        return 'Sin suscripción';
+      default:
+        return this.subscriptionStatus;
+    }
+  }
+
+  get customersUsagePercentage(): number {
+    if (this.customersLimit <= 0) {
+      return 0;
+    }
+
+    return Math.min(
+      100,
+      Math.round((this.customersUsed / this.customersLimit) * 100)
+    );
+  }
+
+  get formattedRenewalDate(): string {
+    if (!this.renewalDate) {
+      return '';
+    }
+
+    const date = new Date(this.renewalDate);
+
+    if (Number.isNaN(date.getTime())) {
+      return '';
+    }
+
+    return date.toLocaleDateString('es-AR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric'
+    });
+  }
   get userInitials(): string {
     return this.currentUser.name
       ?.split(' ')

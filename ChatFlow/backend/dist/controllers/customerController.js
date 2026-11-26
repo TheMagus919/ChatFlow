@@ -428,6 +428,12 @@ class CustomerController {
         }
         catch (error) {
             console.error('Assign tags error:', error);
+            if (error?.message === 'TAG_PLAN_RESTRICTED') {
+                return res.status(403).json({
+                    error: 'PLAN_UPGRADE_REQUIRED',
+                    message: 'Las etiquetas personalizadas requieren el plan Pro o Business.'
+                });
+            }
             if (error?.message ===
                 'Customer not found') {
                 return res.status(404).json({

@@ -279,14 +279,10 @@ private usageLoadedForUserId: number | null = null;
           this.newCustomers.push(customer);
         } else if (status === 'in_conversation') {
           this.inProgressCustomers.push(customer);
-        } else if (status === 'closed') {
+        } else if (status === 'closed' || status === 'won') {
           this.closedCustomers.push(customer);
         }
       });
-      /*this.customersUsed =
-        this.newCustomers.length +
-        this.inProgressCustomers.length +
-        this.closedCustomers.length;*/
       this.customersUsed = customers.length;
       this.updateStats();
       this.cdr.detectChanges();

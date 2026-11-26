@@ -15,7 +15,7 @@
     <nav class="menu">
 
       <a routerLink="/pipeline" class="menu-item" [class.active]="!isTagsPage">
-        <img [src]="'menuSeleccionado.png'" alt="Menu Principal" class="menu-icon">Menu Principal
+        <img [src]="!isTagsPage ? 'menuSeleccionado.png' : 'menu.png'" alt="Menu Principal" class="menu-icon">Menu Principal
       </a>
 
       <a routerLink="/customers" class="menu-item">

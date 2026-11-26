@@ -41,10 +41,19 @@ class TagService {
         GROUP BY ct.tag_id
       ) ct_count
         ON ct_count.tag_id = t.id
-      WHERE t.user_id IS NULL
-         OR t.user_id = ?
+      WHERE
+        t.user_id IS NULL
+        OR (
+          t.user_id = ?
+          AND EXISTS (
+            SELECT 1
+            FROM users u
+            WHERE u.id = ?
+              AND LOWER(u.subscription) IN ('pro', 'business')
+          )
+        )
       ORDER BY t.name ASC
-      `, [userId, userId]);
+      `, [userId, userId, userId]);
         return tags.map((row) => this.mapToTag(row));
     }
     async create(userId, name, color, description) {

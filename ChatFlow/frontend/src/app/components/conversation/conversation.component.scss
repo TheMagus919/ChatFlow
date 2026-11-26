@@ -1015,3 +1015,14 @@ body {
     cursor: pointer;
   }
 }
+
+/* ENLACE ETIQUETAS DEL MENÚ LATERAL */
+/* Icono de etiquetas */
+.menu-item .bi-tags {
+  font-size: 20px;
+  width: 22px;
+  min-width: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
