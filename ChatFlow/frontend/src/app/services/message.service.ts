@@ -31,6 +31,20 @@ export class MessageService {
 
   }
   
+  sendMessageWithAttachments(formData: FormData): Observable<any> {
+    return this.http.post<any>(
+      `${this.apiUrl}/attachments`,
+      formData
+    );
+  }
+
+  downloadAttachment(attachmentId: number): Observable<Blob> {
+    return this.http.get(
+      `${this.apiUrl}/attachments/${attachmentId}`,
+      { responseType: 'blob' }
+    );
+  }
+
   sendMessage(
     data: {
 
@@ -52,3 +66,4 @@ export class MessageService {
   }
   
 }
+

@@ -18,7 +18,7 @@ import { CustomerService } from '../../services/customer.service';
 
 import { ChangeDetectorRef } from '@angular/core';
 import { Conversation } from '../../interfaces/conversation.interface';
-import { Message } from '../../interfaces/message.interface';
+import { Message, MessageAttachment } from '../../interfaces/message.interface';
 import { Customer } from '../../interfaces/customer.interface';
 import { SendMessageDto } from '../../interfaces/send-message.interface';
 import { CustomerTag } from '../../interfaces/customerTag.interface';
@@ -69,6 +69,14 @@ implements OnInit, OnDestroy {
   unreadCount = 0;
 
   conversationLimitError = false;
+
+  selectedFiles: File[] = [];
+
+  uploadingFiles = false;
+
+  attachmentError = '';
+
+  private attachmentUrls = new Map<number, string>();
 
   currentUser: {
     id: number;
@@ -125,7 +133,11 @@ implements OnInit, OnDestroy {
   ngOnDestroy(): void {
 
     this.chatService.disconnect();
+    this.attachmentUrls.forEach(url => {
+      URL.revokeObjectURL(url);
+    });
 
+    this.attachmentUrls.clear();
   }
 
   private listenNotifications(): void {
@@ -150,6 +162,247 @@ implements OnInit, OnDestroy {
   );
 
 }
+
+//Seleccionar y validar archivos
+onFilesSelected(event: Event): void {
+  const input = event.target as HTMLInputElement;
+
+  if (!input.files) return;
+
+  const allowedTypes = [
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+    'application/pdf',
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.ms-excel',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'text/plain'
+  ];
+
+  const newFiles = Array.from(input.files);
+
+  this.attachmentError = '';
+
+  for (const file of newFiles) {
+    if (!allowedTypes.includes(file.type)) {
+      this.attachmentError =
+        `El archivo ${file.name} no está permitido.`;
+      continue;
+    }
+
+    if (file.size > 10 * 1024 * 1024) {
+      this.attachmentError =
+        `${file.name} supera el límite de 10 MB.`;
+      continue;
+    }
+
+    if (this.selectedFiles.length >= 5) {
+      this.attachmentError =
+        'Podés adjuntar hasta 5 archivos por mensaje.';
+      break;
+    }
+
+    if (
+      !this.selectedFiles.some(
+        existing =>
+          existing.name === file.name &&
+          existing.size === file.size
+      )
+    ) {
+      this.selectedFiles.push(file);
+    }
+  }
+
+  input.value = '';
+}
+
+removeSelectedFile(index: number): void {
+  this.selectedFiles.splice(index, 1);
+  this.attachmentError = '';
+}
+
+//Enviar mensajes con archivos
+sendCurrentMessage(): void {
+  if (this.selectedFiles.length > 0) {
+    this.sendMessageWithFiles();
+    return;
+  }
+
+  this.sendMessage();
+}
+
+sendMessageWithFiles(): void {
+  if (!this.selectedConversation || this.uploadingFiles) {
+    return;
+  }
+
+  const content = this.newMessage.trim();
+
+  if (!content && this.selectedFiles.length === 0) {
+    return;
+  }
+
+  const formData = new FormData();
+
+  formData.append('content', content);
+
+  formData.append(
+    'customerId',
+    String(this.selectedConversation.customerId)
+  );
+
+  formData.append(
+    'conversationId',
+    String(this.selectedConversation.id)
+  );
+
+  this.selectedFiles.forEach(file => {
+    formData.append('files', file);
+  });
+
+  this.uploadingFiles = true;
+  this.attachmentError = '';
+
+  this.messageService
+    .sendMessageWithAttachments(formData)
+    .subscribe({
+      next: (savedMessage: any) => {
+
+        const parsedMessage: Message = {
+          id: savedMessage.id,
+          content: savedMessage.content,
+          direction: 'outgoing',
+          status: savedMessage.status,
+          customerId: savedMessage.customerId,
+          conversationId: savedMessage.conversationId,
+          created_at: new Date(savedMessage.created_at),
+          attachments: savedMessage.attachments || []
+        };
+
+        // El backend ya emite el mensaje por Socket.IO.
+        // Evitamos agregarlo dos veces si el socket llegó primero.
+        if (!this.messages.some(m => m.id === parsedMessage.id)) {
+          this.messages = [...this.messages, parsedMessage];
+        }
+
+        const conversationIndex = this.conversations.findIndex(
+          c => c.id === this.selectedConversation!.id
+        );
+
+        if (conversationIndex !== -1) {
+          const conversation = this.conversations[conversationIndex];
+
+          conversation.last_message =
+            content ||
+            (this.selectedFiles.length === 1
+              ? '📎 Archivo adjunto'
+              : `📎 ${this.selectedFiles.length} archivos adjuntos`);
+
+          conversation.last_message_at = new Date();
+
+          this.conversations.splice(conversationIndex, 1);
+          this.conversations.unshift(conversation);
+        }
+
+        this.newMessage = '';
+        this.selectedFiles = [];
+        this.uploadingFiles = false;
+
+        this.cdr.detectChanges();
+        this.scrollToBottom();
+      },
+
+      error: (err) => {
+        console.error('Error enviando archivos:', err);
+
+        this.attachmentError =
+          err.error?.error ||
+          'No se pudieron enviar los archivos.';
+
+        this.uploadingFiles = false;
+      }
+    });
+}
+
+//Mostrar imágenes y descargar archivos
+loadAttachmentPreviews(messages: Message[]): void {
+  for (const message of messages) {
+    for (const attachment of message.attachments || []) {
+
+      if (
+        !attachment.mimeType.startsWith('image/') ||
+        this.attachmentUrls.has(attachment.id)
+      ) {
+        continue;
+      }
+
+      this.messageService
+        .downloadAttachment(attachment.id)
+        .subscribe({
+          next: blob => {
+            const url = URL.createObjectURL(blob);
+
+            this.attachmentUrls.set(attachment.id, url);
+            attachment.previewUrl = url;
+
+            this.cdr.detectChanges();
+          },
+          error: err => {
+            console.error(
+              'No se pudo cargar la vista previa:',
+              err
+            );
+          }
+        });
+    }
+  }
+}
+
+downloadMessageFile(attachment: MessageAttachment): void {
+  const existingUrl = this.attachmentUrls.get(attachment.id);
+
+  if (existingUrl) {
+    this.triggerDownload(existingUrl, attachment.originalName);
+    return;
+  }
+
+  this.messageService
+    .downloadAttachment(attachment.id)
+    .subscribe({
+      next: blob => {
+        const url = URL.createObjectURL(blob);
+
+        this.attachmentUrls.set(attachment.id, url);
+
+        this.triggerDownload(url, attachment.originalName);
+      },
+      error: err => {
+        console.error('Error descargando archivo:', err);
+      }
+    });
+}
+
+private triggerDownload(url: string, filename: string): void {
+  const link = document.createElement('a');
+
+  link.href = url;
+  link.download = filename;
+
+  link.click();
+}
+
+formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 loadConversations(customerId?: number): void {
 
   this.conversationService.getConversations()
@@ -275,44 +528,43 @@ createConversation(customerId: number): void {
           messages
         );
 
-        this.messages = [...messages.map(
-          (message: any) => ({
+        this.messages = messages.map((message: any) => ({
+          id: Number(message.id),
 
-            id: message.id,
+          content: message.content,
 
-            content: message.content,
+          direction: message.direction,
 
-            direction: message.direction,
+          status: message.status,
 
-            status: message.status,
+          customerId: Number(message.customer_id),
 
-            customerId:
-              message.customer_id,
+          conversationId: Number(message.conversation_id),
 
-            conversationId:
-              message.conversation_id,
+          created_at: new Date(message.created_at),
 
-            created_at:
-              new Date(message.created_at),
+          delivered_at: message.delivered_at
+            ? new Date(message.delivered_at)
+            : null,
 
-            delivered_at:
-              message.delivered_at
-                ? new Date(message.delivered_at)
-                : null,
+          read_at: message.read_at
+            ? new Date(message.read_at)
+            : null,
 
-            read_at:
-              message.read_at
-                ? new Date(message.read_at)
-                : null
+          attachments: (message.attachments || []).map(
+            (attachment: any) => ({
+              id: Number(attachment.id),
+              messageId: Number(attachment.messageId),
+              originalName: attachment.originalName,
+              mimeType: attachment.mimeType,
+              sizeBytes: Number(attachment.sizeBytes),
+              downloadUrl: attachment.downloadUrl
+            })
+          )
+        }));
 
-          }))
-        ];
+        this.loadAttachmentPreviews(this.messages);
         this.cdr.detectChanges();
-        console.log(
-          'PARSED:',
-          this.messages
-        );
-
         this.loadingMessages = false;
 
         this.scrollToBottom();
@@ -384,10 +636,17 @@ createConversation(customerId: number): void {
           };
           
           // 1. Añadir mensaje al chat
-          this.messages = [
-            ...this.messages,
-            parsedMessage
-          ];
+          // Agregarlo solamente si el socket todavía no lo incorporó.
+          const messageAlreadyExists = this.messages.some(
+            message => Number(message.id) === Number(parsedMessage.id)
+          );
+
+          if (!messageAlreadyExists) {
+            this.messages = [
+              ...this.messages,
+              parsedMessage
+            ];
+          }
 
           // 2. ¡AQUÍ ESTÁ LA CLAVE! Actualizar la lista del sidebar inmediatamente
           const conversationIndex = this.conversations.findIndex(
@@ -410,9 +669,6 @@ createConversation(customerId: number): void {
           }
           
           this.cdr.detectChanges();
-          
-          // Emitir socket
-          this.chatService.sendMessage(payload);
 
           setTimeout(() => {
             this.newMessage = '';
@@ -508,7 +764,7 @@ createConversation(customerId: number): void {
                   : new Date()
               }
             ];
-
+            this.loadAttachmentPreviews(this.messages);
             this.scrollToBottom();
 
           }

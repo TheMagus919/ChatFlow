@@ -122,8 +122,7 @@ export const getMessagesByConversation = async (
   conversationId: number,
   userId: number
 ) => {
-
-  // Verificar propiedad de la conversación
+  // Verificar que la conversación pertenezca al usuario.
   const [conversations]: any = await pool.query(
     `
     SELECT id
@@ -132,16 +131,14 @@ export const getMessagesByConversation = async (
       AND users_id = ?
     LIMIT 1
     `,
-    [
-      conversationId,
-      userId
-    ]
+    [conversationId, userId]
   );
 
   if (!conversations.length) {
     throw new Error('CONVERSATION_NOT_FOUND');
   }
 
+  // Recuperar los mensajes.
   const [rows]: any = await pool.query(
     `
     SELECT *
@@ -152,7 +149,56 @@ export const getMessagesByConversation = async (
     [conversationId]
   );
 
-  return rows;
+  if (!rows.length) {
+    return [];
+  }
+
+  // Recuperar los adjuntos asociados a esos mensajes.
+  const messageIds = rows.map(
+    (message: any) => message.id
+  );
+
+  const [attachments]: any = await pool.query(
+    `
+    SELECT
+      id,
+      message_id,
+      original_name,
+      mime_type,
+      size_bytes
+    FROM message_attachments
+    WHERE message_id IN (?)
+    ORDER BY id ASC
+    `,
+    [messageIds]
+  );
+
+  // Agrupar adjuntos por mensaje.
+  const attachmentsByMessage = new Map<number, any[]>();
+
+  for (const attachment of attachments) {
+    const messageId = Number(attachment.message_id);
+
+    if (!attachmentsByMessage.has(messageId)) {
+      attachmentsByMessage.set(messageId, []);
+    }
+
+    attachmentsByMessage.get(messageId)!.push({
+      id: Number(attachment.id),
+      messageId,
+      originalName: attachment.original_name,
+      mimeType: attachment.mime_type,
+      sizeBytes: Number(attachment.size_bytes),
+      downloadUrl: `/api/messages/attachments/${attachment.id}`
+    });
+  }
+
+  // Devolver cada mensaje con sus adjuntos.
+  return rows.map((message: any) => ({
+    ...message,
+    attachments:
+      attachmentsByMessage.get(Number(message.id)) || []
+  }));
 };
 
 

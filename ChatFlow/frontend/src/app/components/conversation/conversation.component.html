@@ -217,53 +217,70 @@
         </div>
         <div class="header-actions">
           <button
+            type="button"
             class="menu-button"
+            [class.menu-button-active]="showMenu"
+            [attr.aria-expanded]="showMenu"
+            aria-label="Opciones de conversación"
             (click)="showMenu = !showMenu"
           >
-            ⋮
+            <i class="bi bi-three-dots-vertical"></i>
           </button>
 
           <div
-            class="dropdown-menu"
+            class="dropdown-menu chat-options-menu"
             *ngIf="showMenu"
           >
-
             <div class="menu-title">
-              Cambiar estado
+              <span>Administrar conversación</span>
             </div>
 
-            <div
+            <div class="menu-section-label">
+              CAMBIAR ESTADO
+            </div>
+
+            <button
+              type="button"
               class="menu-option"
               (click)="changeStatus('won')"
             >
-              ✅ Vendido
-            </div>
+              <i class="bi bi-check-circle status-icon sold"></i>
+              <span>Vendido</span>
+            </button>
 
-            <div
+            <button
+              type="button"
               class="menu-option"
               (click)="changeStatus('closed')"
             >
-              📁 Cerrado
-            </div>
+              <i class="bi bi-archive status-icon closed"></i>
+              <span>Cerrado</span>
+            </button>
 
-            <div
+            <button
+              type="button"
               class="menu-option"
               (click)="changeStatus('lost')"
             >
-              ❌ Perdido
-            </div>
+              <i class="bi bi-x-circle status-icon lost"></i>
+              <span>Perdido</span>
+            </button>
 
             <div class="menu-divider"></div>
 
-            <div
+            <div class="menu-section-label">
+              CLIENTE
+            </div>
+
+            <button
+              type="button"
               class="menu-option"
               (click)="openTagsModal()"
             >
-              🏷️ Administrar tags
-            </div>
-
+              <i class="bi bi-tags status-icon tags"></i>
+              <span>Administrar etiquetas</span>
+            </button>
           </div>
-
         </div>
       </div>
         <!-- MENSAJES -->
@@ -293,7 +310,57 @@
             >
               <div class="bubble">
 
-                <p>{{ message.content }}</p>
+                <p *ngIf="message.content">
+                  {{ message.content }}
+                </p>
+
+                <div
+                  class="message-attachments"
+                  *ngIf="message.attachments?.length"
+                >
+                  <div
+                    class="attachment-item"
+                    *ngFor="let attachment of message.attachments"
+                  >
+
+                    <img
+                      *ngIf="attachment.mimeType.startsWith('image/') && attachment.previewUrl"
+                      [src]="attachment.previewUrl"
+                      class="attachment-image"
+                      [alt]="attachment.originalName"
+                    >
+
+                    <div
+                      class="attachment-file"
+                      *ngIf="!attachment.mimeType.startsWith('image/')"
+                    >
+                      <span class="file-icon">📎</span>
+
+                      <div class="file-info">
+                        <strong>{{ attachment.originalName }}</strong>
+                        <small>{{ formatFileSize(attachment.sizeBytes) }}</small>
+                      </div>
+
+                      <button
+                        type="button"
+                        class="download-file-btn"
+                        (click)="downloadMessageFile(attachment)"
+                      >
+                        Descargar
+                      </button>
+                    </div>
+
+                    <button
+                      *ngIf="attachment.mimeType.startsWith('image/')"
+                      type="button"
+                      class="download-file-btn"
+                      (click)="downloadMessageFile(attachment)"
+                    >
+                      Descargar imagen
+                    </button>
+
+                  </div>
+                </div>
 
                 <div class="message-meta">
 
@@ -327,17 +394,69 @@
       <div class="message-input">
 
         <input
-          type="text"
-          [(ngModel)]="newMessage"
-          (keyup.enter)="sendMessage()"
-          placeholder="Type a message..."
+          #fileInput
+          type="file"
+          multiple
+          hidden
+          accept=".jpg,.jpeg,.png,.webp,.pdf,.doc,.docx,.xls,.xlsx,.txt"
+          (change)="onFilesSelected($event)"
         >
 
-        <button (click)="sendMessage()">
-          Send
+        <button
+          type="button"
+          class="attach-button"
+          title="Adjuntar archivos"
+          [disabled]="uploadingFiles"
+          (click)="fileInput.click()"
+        >
+          📎
+        </button>
+
+        <input
+          type="text"
+          [(ngModel)]="newMessage"
+          (keyup.enter)="sendCurrentMessage()"
+          placeholder="Escribí un mensaje..."
+          [disabled]="uploadingFiles"
+        >
+
+        <button
+          type="button"
+          (click)="sendCurrentMessage()"
+          [disabled]="uploadingFiles"
+        >
+          {{ uploadingFiles ? 'Enviando...' : 'Enviar' }}
         </button>
 
       </div>
+
+      <!-- ARCHIVOS SELECCIONADOS -->
+      <div
+        class="selected-files"
+        *ngIf="selectedFiles.length > 0"
+      >
+        <div
+          class="selected-file"
+          *ngFor="let file of selectedFiles; let i = index"
+        >
+          <span>📎 {{ file.name }}</span>
+
+          <button
+            type="button"
+            (click)="removeSelectedFile(i)"
+            [disabled]="uploadingFiles"
+          >
+            ✕
+          </button>
+        </div>
+      </div>
+
+      <p
+        class="attachment-error"
+        *ngIf="attachmentError"
+      >
+        {{ attachmentError }}
+      </p>
     </ng-container>
   </section>
   <div

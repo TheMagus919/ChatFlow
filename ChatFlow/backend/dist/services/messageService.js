@@ -88,27 +88,61 @@ const sendMessage = async ({ content, customerId, conversationId, userId }) => {
 };
 exports.sendMessage = sendMessage;
 const getMessagesByConversation = async (conversationId, userId) => {
-    // Verificar propiedad de la conversación
+    // Verificar que la conversación pertenezca al usuario.
     const [conversations] = await database_1.default.query(`
     SELECT id
     FROM conversations
     WHERE id = ?
       AND users_id = ?
     LIMIT 1
-    `, [
-        conversationId,
-        userId
-    ]);
+    `, [conversationId, userId]);
     if (!conversations.length) {
         throw new Error('CONVERSATION_NOT_FOUND');
     }
+    // Recuperar los mensajes.
     const [rows] = await database_1.default.query(`
     SELECT *
     FROM messages
     WHERE conversation_id = ?
     ORDER BY created_at ASC
     `, [conversationId]);
-    return rows;
+    if (!rows.length) {
+        return [];
+    }
+    // Recuperar los adjuntos asociados a esos mensajes.
+    const messageIds = rows.map((message) => message.id);
+    const [attachments] = await database_1.default.query(`
+    SELECT
+      id,
+      message_id,
+      original_name,
+      mime_type,
+      size_bytes
+    FROM message_attachments
+    WHERE message_id IN (?)
+    ORDER BY id ASC
+    `, [messageIds]);
+    // Agrupar adjuntos por mensaje.
+    const attachmentsByMessage = new Map();
+    for (const attachment of attachments) {
+        const messageId = Number(attachment.message_id);
+        if (!attachmentsByMessage.has(messageId)) {
+            attachmentsByMessage.set(messageId, []);
+        }
+        attachmentsByMessage.get(messageId).push({
+            id: Number(attachment.id),
+            messageId,
+            originalName: attachment.original_name,
+            mimeType: attachment.mime_type,
+            sizeBytes: Number(attachment.size_bytes),
+            downloadUrl: `/api/messages/attachments/${attachment.id}`
+        });
+    }
+    // Devolver cada mensaje con sus adjuntos.
+    return rows.map((message) => ({
+        ...message,
+        attachments: attachmentsByMessage.get(Number(message.id)) || []
+    }));
 };
 exports.getMessagesByConversation = getMessagesByConversation;
 const markAsDelivered = async (messageId, userId) => {
