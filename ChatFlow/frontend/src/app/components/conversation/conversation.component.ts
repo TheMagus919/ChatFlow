@@ -327,17 +327,25 @@ sendMessageWithFiles(): void {
 }
 
 //Mostrar imágenes y descargar archivos
+
 loadAttachmentPreviews(messages: Message[]): void {
   for (const message of messages) {
     for (const attachment of message.attachments || []) {
 
-      if (
-        !attachment.mimeType.startsWith('image/') ||
-        this.attachmentUrls.has(attachment.id)
-      ) {
+      // Solo generar vistas previas para imágenes.
+      if (!attachment.mimeType.startsWith('image/')) {
         continue;
       }
 
+      // Si ya tenemos la URL, reutilizarla.
+      const cachedUrl = this.attachmentUrls.get(attachment.id);
+
+      if (cachedUrl) {
+        attachment.previewUrl = cachedUrl;
+        continue;
+      }
+
+      // Si no existe, descargar la imagen.
       this.messageService
         .downloadAttachment(attachment.id)
         .subscribe({
@@ -359,6 +367,7 @@ loadAttachmentPreviews(messages: Message[]): void {
     }
   }
 }
+
 
 downloadMessageFile(attachment: MessageAttachment): void {
   const existingUrl = this.attachmentUrls.get(attachment.id);

@@ -76,13 +76,21 @@ export class LoginComponent {
       },
 
       error: (err) => {
-
         console.error('ERROR LOGIN', err);
 
-        this.toastService.show(
-          'Credenciales inválidas',
-          'error'
-        );
+        let message = 'No se pudo iniciar sesión. Intentá nuevamente.';
+
+        if (err.status === 401) {
+          message = 'Correo electrónico o contraseña incorrectos.';
+        } else if (err.status === 429) {
+          message =
+            err.error?.message ||
+            'Demasiadas solicitudes. Esperá unos minutos.';
+        } else if (err.status === 0) {
+          message = 'No se pudo conectar con el servidor.';
+        }
+
+        this.toastService.show(message, 'error');
 
         this.loading = false;
       }

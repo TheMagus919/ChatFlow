@@ -35,9 +35,13 @@ app.use((0, cors_1.default)({
 // ==========================
 const limiter = (0, express_rate_limit_1.default)({
     windowMs: 15 * 60 * 1000,
-    max: 100,
+    max: 500,
     standardHeaders: true,
-    legacyHeaders: false
+    legacyHeaders: false,
+    message: {
+        error: 'RATE_LIMIT_EXCEEDED',
+        message: 'Se alcanzó el límite de solicitudes. Intentá nuevamente más tarde.'
+    }
 });
 app.use(limiter);
 // ==========================

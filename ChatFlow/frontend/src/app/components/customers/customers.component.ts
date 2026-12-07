@@ -51,7 +51,7 @@ implements OnInit {
   showTagsModal = false;
   selectedCustomer: Customer | null = null;
   availableTags: any[] = [];
-  customerTags: number[] = [];
+  customerTags: string[] = [];
   savingTags = false;
   tagsError = '';
   
@@ -682,14 +682,14 @@ implements OnInit {
         this.availableTags = (response?.data ?? response ?? []).map(
           (tag: any) => ({
             ...tag,
-            id: Number(tag.id)
+            id: String(tag.id)
           })
         );
 
         this.customerService.getCustomerTags(customer.id).subscribe({
           next: (tags: any[]) => {
             this.customerTags = tags.map(
-              (tag: any) => Number(tag.id ?? tag.tagId)
+              (tag: any) => String(tag.id ?? tag.tagId)
             );
 
             this.cdr.detectChanges();
@@ -713,8 +713,8 @@ implements OnInit {
   // MARCAR / DESMARCAR ETIQUETAS
   // ======================================
 
-  toggleCustomerTag(tagId: number): void {
-    const id = Number(tagId);
+  toggleCustomerTag(tagId: string): void {
+    const id = String(tagId);
 
     if (this.customerTags.includes(id)) {
       this.customerTags = this.customerTags.filter(
@@ -739,7 +739,7 @@ implements OnInit {
 
     this.customerService.updateTags(
       this.selectedCustomer.id,
-      this.customerTags.map(String)
+      this.customerTags
     ).subscribe({
       next: () => {
         this.savingTags = false;

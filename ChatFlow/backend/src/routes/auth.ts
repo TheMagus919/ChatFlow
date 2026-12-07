@@ -1,12 +1,23 @@
 import { Router, Request, Response } from 'express';
-
 import { AuthController } from '../controllers/authController';
-
 import { authenticateToken } from '../middleware/auth';
+import rateLimit from 'express-rate-limit';
 
 const router = Router();
 
 const controller = new AuthController();
+
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: 'LOGIN_RATE_LIMIT',
+    message: 'Demasiados intentos de inicio de sesión. Esperá unos minutos.'
+  }
+});
 
 // Auth
 router.post(
@@ -16,6 +27,7 @@ router.post(
 
 router.post(
   '/login',
+  loginLimiter,
   (req: Request, res: Response) => controller.login(req, res)
 );
 

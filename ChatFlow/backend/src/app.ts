@@ -6,7 +6,6 @@ import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import rateLimit from 'express-rate-limit';
-
 import { initSocket } from './socket';
 import { errorHandler } from './middleware/errorHandler';
 
@@ -44,10 +43,15 @@ app.use(
 
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 100,
+  max: 500,
   standardHeaders: true,
-  legacyHeaders: false
+  legacyHeaders: false,
+  message: {
+    error: 'RATE_LIMIT_EXCEEDED',
+    message: 'Se alcanzó el límite de solicitudes. Intentá nuevamente más tarde.'
+  }
 });
+
 
 app.use(limiter);
 
