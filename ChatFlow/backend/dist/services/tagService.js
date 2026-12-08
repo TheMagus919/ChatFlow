@@ -35,9 +35,10 @@ class TagService {
           ct.tag_id,
           COUNT(DISTINCT ct.customer_id) AS customer_count
         FROM customer_tags ct
-        INNER JOIN customers c
-          ON c.id = ct.customer_id
-        WHERE c.user_id = ?
+        INNER JOIN customer_users cu
+          ON cu.customer_id = ct.customer_id
+          AND cu.user_id = ct.user_id
+        WHERE ct.user_id = ?
         GROUP BY ct.tag_id
       ) ct_count
         ON ct_count.tag_id = t.id
@@ -66,8 +67,7 @@ class TagService {
             .toString(36)
             .substring(2, 9)}`;
         await (0, dbHelper_1.executeInsert)(`
-      INSERT INTO tags
-        (id, user_id, name, color, description)
+      INSERT INTO tags (id, user_id, name, color, description)
       VALUES (?, ?, ?, ?, ?)
       `, [
             id,
@@ -84,17 +84,15 @@ class TagService {
     }
     async update(id, userId, updates) {
         await this.assertCanManageTags(userId);
-        const existingTags = await (0, dbHelper_1.executeQuery)(`
-      SELECT id
+        const currentTags = await (0, dbHelper_1.executeQuery)(`
+      SELECT *
       FROM tags
-      WHERE id = ?
-        AND user_id = ?
+      WHERE id = ? AND user_id = ?
       LIMIT 1
       `, [id, userId]);
-        if (!existingTags.length) {
+        if (!currentTags.length) {
             return null;
         }
-        const currentTags = await (0, dbHelper_1.executeQuery)(`SELECT * FROM tags WHERE id = ? AND user_id = ? LIMIT 1`, [id, userId]);
         const current = currentTags[0];
         const name = updates.name !== undefined
             ? updates.name.trim()
@@ -115,8 +113,7 @@ class TagService {
         color = ?,
         description = ?,
         updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?
-        AND user_id = ?
+      WHERE id = ? AND user_id = ?
       `, [name, color, description, id, userId]);
         const updatedTags = await (0, dbHelper_1.executeQuery)(`SELECT * FROM tags WHERE id = ? AND user_id = ? LIMIT 1`, [id, userId]);
         return updatedTags.length
@@ -128,8 +125,7 @@ class TagService {
         const existingTags = await (0, dbHelper_1.executeQuery)(`
       SELECT id
       FROM tags
-      WHERE id = ?
-        AND user_id = ?
+      WHERE id = ? AND user_id = ?
       LIMIT 1
       `, [id, userId]);
         if (!existingTags.length) {
@@ -138,10 +134,11 @@ class TagService {
         const usage = await (0, dbHelper_1.executeQuery)(`
       SELECT COUNT(DISTINCT ct.customer_id) AS count
       FROM customer_tags ct
-      INNER JOIN customers c
-        ON c.id = ct.customer_id
+      INNER JOIN customer_users cu
+        ON cu.customer_id = ct.customer_id
+        AND cu.user_id = ct.user_id
       WHERE ct.tag_id = ?
-        AND c.user_id = ?
+        AND ct.user_id = ?
       `, [id, userId]);
         const count = Number(usage[0]?.count ?? 0);
         if (count > 0) {
@@ -149,21 +146,26 @@ class TagService {
         }
         const affectedRows = await (0, dbHelper_1.executeUpdate)(`
       DELETE FROM tags
-      WHERE id = ?
-        AND user_id = ?
+      WHERE id = ? AND user_id = ?
       `, [id, userId]);
         return affectedRows > 0;
     }
     async findCustomersByTag(tagId, userId) {
         return (0, dbHelper_1.executeQuery)(`
-      SELECT DISTINCT c.*
+      SELECT
+        c.*,
+        cu.user_id,
+        cu.status
       FROM customers c
+      INNER JOIN customer_users cu
+        ON cu.customer_id = c.id
       INNER JOIN customer_tags ct
-        ON c.id = ct.customer_id
+        ON ct.customer_id = c.id
+        AND ct.user_id = cu.user_id
       INNER JOIN tags t
         ON t.id = ct.tag_id
       WHERE ct.tag_id = ?
-        AND c.user_id = ?
+        AND cu.user_id = ?
         AND (t.user_id IS NULL OR t.user_id = ?)
       ORDER BY c.name ASC
       `, [tagId, userId, userId]);
@@ -176,9 +178,10 @@ class TagService {
       FROM tags t
       INNER JOIN customer_tags ct
         ON ct.tag_id = t.id
-      INNER JOIN customers c
-        ON c.id = ct.customer_id
-      WHERE c.user_id = ?
+      INNER JOIN customer_users cu
+        ON cu.customer_id = ct.customer_id
+        AND cu.user_id = ct.user_id
+      WHERE cu.user_id = ?
         AND (t.user_id IS NULL OR t.user_id = ?)
       GROUP BY t.id
       ORDER BY customerCount DESC

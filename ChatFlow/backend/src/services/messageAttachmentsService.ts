@@ -17,7 +17,6 @@ export const createMessageWithAttachments = async ({
   userId,
   files
 }: CreateMessageWithAttachmentsDTO) => {
-
   const connection = await pool.getConnection();
 
   try {
@@ -27,20 +26,16 @@ export const createMessageWithAttachments = async ({
       `
       SELECT c.id
       FROM conversations c
-      INNER JOIN customers cu
-        ON cu.id = c.customer_id
+      INNER JOIN customer_users cu
+        ON cu.customer_id = c.customer_id
+        AND cu.user_id = c.users_id
       WHERE c.id = ?
         AND c.users_id = ?
         AND c.customer_id = ?
         AND cu.user_id = ?
       LIMIT 1
       `,
-      [
-        conversationId,
-        userId,
-        customerId,
-        userId
-      ]
+      [conversationId, userId, customerId, userId]
     );
 
     if (!conversations.length) {
@@ -57,36 +52,20 @@ export const createMessageWithAttachments = async ({
     const [messageResult]: any = await connection.query(
       `
       INSERT INTO messages
-      (
-        content,
-        customer_id,
-        conversation_id,
-        direction
-      )
+        (content, customer_id, conversation_id, direction)
       VALUES (?, ?, ?, 'outgoing')
       `,
-      [
-        messageContent,
-        customerId,
-        conversationId
-      ]
+      [messageContent, customerId, conversationId]
     );
 
     const messageId = Number(messageResult.insertId);
-
     const attachments = [];
 
     for (const file of files) {
       const [attachmentResult]: any = await connection.query(
         `
         INSERT INTO message_attachments
-        (
-          message_id,
-          original_name,
-          stored_name,
-          mime_type,
-          size_bytes
-        )
+          (message_id, original_name, stored_name, mime_type, size_bytes)
         VALUES (?, ?, ?, ?, ?)
         `,
         [
@@ -111,17 +90,10 @@ export const createMessageWithAttachments = async ({
     await connection.query(
       `
       UPDATE conversations
-      SET
-        last_message = ?,
-        last_message_at = NOW()
-      WHERE id = ?
-        AND users_id = ?
+      SET last_message = ?, last_message_at = NOW()
+      WHERE id = ? AND users_id = ?
       `,
-      [
-        lastMessage,
-        conversationId,
-        userId
-      ]
+      [lastMessage, conversationId, userId]
     );
 
     await connection.commit();
@@ -137,16 +109,16 @@ export const createMessageWithAttachments = async ({
       attachments
     };
 
-    getIO()
-      .to(`conversation_${conversationId}`)
-      .emit('new_message', message);
+    getIO().to(`conversation_${conversationId}`).emit(
+      'new_message',
+      message
+    );
 
     return message;
 
   } catch (error) {
     await connection.rollback();
     throw error;
-
   } finally {
     connection.release();
   }
@@ -156,7 +128,6 @@ export const getAttachmentForDownload = async (
   attachmentId: number,
   userId: number
 ) => {
-
   const [rows]: any = await pool.query(
     `
     SELECT
@@ -174,10 +145,7 @@ export const getAttachmentForDownload = async (
       AND c.users_id = ?
     LIMIT 1
     `,
-    [
-      attachmentId,
-      userId
-    ]
+    [attachmentId, userId]
   );
 
   if (!rows.length) {

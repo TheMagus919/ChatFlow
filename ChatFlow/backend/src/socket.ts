@@ -574,15 +574,15 @@ const broadcastStats = async () => {
         await pool.query(
           `
           SELECT
-            COUNT(*) AS totalCustomers,
-            COUNT(
-              CASE
-                WHEN status = 'won'
-                THEN 1
-              END
-            ) AS wonDeals
-          FROM customers
-          WHERE user_id = ?
+              COUNT(*) AS totalCustomers,
+              COUNT(
+                  CASE
+                      WHEN cu.status = 'won'
+                      THEN 1
+                  END
+              ) AS wonDeals
+          FROM customer_users cu
+          WHERE cu.user_id = ?
           `,
           [user.id]
         );

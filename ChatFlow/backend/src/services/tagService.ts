@@ -1,5 +1,8 @@
-
-import { executeQuery, executeInsert, executeUpdate } from '../utils/dbHelper';
+import {
+  executeQuery,
+  executeInsert,
+  executeUpdate
+} from '../utils/dbHelper';
 
 export interface Tag {
   id: string;
@@ -54,9 +57,10 @@ export class TagService {
           ct.tag_id,
           COUNT(DISTINCT ct.customer_id) AS customer_count
         FROM customer_tags ct
-        INNER JOIN customers c
-          ON c.id = ct.customer_id
-        WHERE c.user_id = ?
+        INNER JOIN customer_users cu
+          ON cu.customer_id = ct.customer_id
+          AND cu.user_id = ct.user_id
+        WHERE ct.user_id = ?
         GROUP BY ct.tag_id
       ) ct_count
         ON ct_count.tag_id = t.id
@@ -99,8 +103,7 @@ export class TagService {
 
     await executeInsert(
       `
-      INSERT INTO tags
-        (id, user_id, name, color, description)
+      INSERT INTO tags (id, user_id, name, color, description)
       VALUES (?, ?, ?, ?, ?)
       `,
       [
@@ -131,42 +134,33 @@ export class TagService {
   ): Promise<Tag | null> {
     await this.assertCanManageTags(userId);
 
-    const existingTags = await executeQuery(
+    const currentTags = await executeQuery(
       `
-      SELECT id
+      SELECT *
       FROM tags
-      WHERE id = ?
-        AND user_id = ?
+      WHERE id = ? AND user_id = ?
       LIMIT 1
       `,
       [id, userId]
     );
 
-    if (!existingTags.length) {
+    if (!currentTags.length) {
       return null;
     }
 
-    const currentTags = await executeQuery(
-      `SELECT * FROM tags WHERE id = ? AND user_id = ? LIMIT 1`,
-      [id, userId]
-    );
-
     const current = currentTags[0];
 
-    const name =
-      updates.name !== undefined
-        ? updates.name.trim()
-        : current.name;
+    const name = updates.name !== undefined
+      ? updates.name.trim()
+      : current.name;
 
-    const color =
-      updates.color !== undefined
-        ? updates.color
-        : current.color;
+    const color = updates.color !== undefined
+      ? updates.color
+      : current.color;
 
-    const description =
-      updates.description !== undefined
-        ? updates.description?.trim() || null
-        : current.description;
+    const description = updates.description !== undefined
+      ? updates.description?.trim() || null
+      : current.description;
 
     if (!name || name.length > 100) {
       throw new Error('INVALID_TAG_NAME');
@@ -180,8 +174,7 @@ export class TagService {
         color = ?,
         description = ?,
         updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?
-        AND user_id = ?
+      WHERE id = ? AND user_id = ?
       `,
       [name, color, description, id, userId]
     );
@@ -203,8 +196,7 @@ export class TagService {
       `
       SELECT id
       FROM tags
-      WHERE id = ?
-        AND user_id = ?
+      WHERE id = ? AND user_id = ?
       LIMIT 1
       `,
       [id, userId]
@@ -218,10 +210,11 @@ export class TagService {
       `
       SELECT COUNT(DISTINCT ct.customer_id) AS count
       FROM customer_tags ct
-      INNER JOIN customers c
-        ON c.id = ct.customer_id
+      INNER JOIN customer_users cu
+        ON cu.customer_id = ct.customer_id
+        AND cu.user_id = ct.user_id
       WHERE ct.tag_id = ?
-        AND c.user_id = ?
+        AND ct.user_id = ?
       `,
       [id, userId]
     );
@@ -235,8 +228,7 @@ export class TagService {
     const affectedRows = await executeUpdate(
       `
       DELETE FROM tags
-      WHERE id = ?
-        AND user_id = ?
+      WHERE id = ? AND user_id = ?
       `,
       [id, userId]
     );
@@ -250,14 +242,20 @@ export class TagService {
   ): Promise<any[]> {
     return executeQuery(
       `
-      SELECT DISTINCT c.*
+      SELECT
+        c.*,
+        cu.user_id,
+        cu.status
       FROM customers c
+      INNER JOIN customer_users cu
+        ON cu.customer_id = c.id
       INNER JOIN customer_tags ct
-        ON c.id = ct.customer_id
+        ON ct.customer_id = c.id
+        AND ct.user_id = cu.user_id
       INNER JOIN tags t
         ON t.id = ct.tag_id
       WHERE ct.tag_id = ?
-        AND c.user_id = ?
+        AND cu.user_id = ?
         AND (t.user_id IS NULL OR t.user_id = ?)
       ORDER BY c.name ASC
       `,
@@ -274,9 +272,10 @@ export class TagService {
       FROM tags t
       INNER JOIN customer_tags ct
         ON ct.tag_id = t.id
-      INNER JOIN customers c
-        ON c.id = ct.customer_id
-      WHERE c.user_id = ?
+      INNER JOIN customer_users cu
+        ON cu.customer_id = ct.customer_id
+        AND cu.user_id = ct.user_id
+      WHERE cu.user_id = ?
         AND (t.user_id IS NULL OR t.user_id = ?)
       GROUP BY t.id
       ORDER BY customerCount DESC

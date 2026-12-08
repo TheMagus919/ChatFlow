@@ -14,19 +14,15 @@ const createMessageWithAttachments = async ({ content, customerId, conversationI
         const [conversations] = await connection.query(`
       SELECT c.id
       FROM conversations c
-      INNER JOIN customers cu
-        ON cu.id = c.customer_id
+      INNER JOIN customer_users cu
+        ON cu.customer_id = c.customer_id
+        AND cu.user_id = c.users_id
       WHERE c.id = ?
         AND c.users_id = ?
         AND c.customer_id = ?
         AND cu.user_id = ?
       LIMIT 1
-      `, [
-            conversationId,
-            userId,
-            customerId,
-            userId
-        ]);
+      `, [conversationId, userId, customerId, userId]);
         if (!conversations.length) {
             throw new Error('CONVERSATION_NOT_FOUND');
         }
@@ -37,30 +33,15 @@ const createMessageWithAttachments = async ({ content, customerId, conversationI
                 : `📎 ${files.length} archivos adjuntos`);
         const [messageResult] = await connection.query(`
       INSERT INTO messages
-      (
-        content,
-        customer_id,
-        conversation_id,
-        direction
-      )
+        (content, customer_id, conversation_id, direction)
       VALUES (?, ?, ?, 'outgoing')
-      `, [
-            messageContent,
-            customerId,
-            conversationId
-        ]);
+      `, [messageContent, customerId, conversationId]);
         const messageId = Number(messageResult.insertId);
         const attachments = [];
         for (const file of files) {
             const [attachmentResult] = await connection.query(`
         INSERT INTO message_attachments
-        (
-          message_id,
-          original_name,
-          stored_name,
-          mime_type,
-          size_bytes
-        )
+          (message_id, original_name, stored_name, mime_type, size_bytes)
         VALUES (?, ?, ?, ?, ?)
         `, [
                 messageId,
@@ -80,16 +61,9 @@ const createMessageWithAttachments = async ({ content, customerId, conversationI
         }
         await connection.query(`
       UPDATE conversations
-      SET
-        last_message = ?,
-        last_message_at = NOW()
-      WHERE id = ?
-        AND users_id = ?
-      `, [
-            lastMessage,
-            conversationId,
-            userId
-        ]);
+      SET last_message = ?, last_message_at = NOW()
+      WHERE id = ? AND users_id = ?
+      `, [lastMessage, conversationId, userId]);
         await connection.commit();
         const message = {
             id: messageId,
@@ -101,9 +75,7 @@ const createMessageWithAttachments = async ({ content, customerId, conversationI
             created_at: new Date(),
             attachments
         };
-        (0, socket_1.getIO)()
-            .to(`conversation_${conversationId}`)
-            .emit('new_message', message);
+        (0, socket_1.getIO)().to(`conversation_${conversationId}`).emit('new_message', message);
         return message;
     }
     catch (error) {
@@ -131,10 +103,7 @@ const getAttachmentForDownload = async (attachmentId, userId) => {
     WHERE a.id = ?
       AND c.users_id = ?
     LIMIT 1
-    `, [
-        attachmentId,
-        userId
-    ]);
+    `, [attachmentId, userId]);
     if (!rows.length) {
         throw new Error('ATTACHMENT_NOT_FOUND');
     }

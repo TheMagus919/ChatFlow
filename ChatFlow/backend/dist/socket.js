@@ -277,15 +277,15 @@ const broadcastStats = async () => {
         for (const user of users) {
             const [metrics] = await database_1.default.query(`
           SELECT
-            COUNT(*) AS totalCustomers,
-            COUNT(
-              CASE
-                WHEN status = 'won'
-                THEN 1
-              END
-            ) AS wonDeals
-          FROM customers
-          WHERE user_id = ?
+              COUNT(*) AS totalCustomers,
+              COUNT(
+                  CASE
+                      WHEN cu.status = 'won'
+                      THEN 1
+                  END
+              ) AS wonDeals
+          FROM customer_users cu
+          WHERE cu.user_id = ?
           `, [user.id]);
             io.to(`user_${user.id}`).emit('stats_update', metrics[0]);
         }

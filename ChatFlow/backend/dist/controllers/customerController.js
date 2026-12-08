@@ -292,30 +292,27 @@ class CustomerController {
                 });
             }
             const [rows] = await database_1.default.execute(`
-          SELECT
-            c.id,
-            c.name,
-            c.phone,
-            c.email,
-            c.status,
-            c.created_at,
-
-            t.id AS tag_id,
-            t.name AS tag_name,
-            t.color AS tag_color
-
-          FROM customers c
-
-          LEFT JOIN customer_tags ct
-            ON ct.customer_id = c.id
-
-          LEFT JOIN tags t
-            ON t.id = ct.tag_id
-
-          WHERE c.user_id = ?
-
-          ORDER BY c.created_at DESC
-          `, [userId]);
+        SELECT
+          c.id,
+          c.name,
+          c.phone,
+          c.email,
+          cu.status,
+          c.created_at,
+          t.id AS tag_id,
+          t.name AS tag_name,
+          t.color AS tag_color
+        FROM customers c
+        INNER JOIN customer_users cu
+          ON cu.customer_id = c.id
+        LEFT JOIN customer_tags ct
+          ON ct.customer_id = c.id
+          AND ct.user_id = cu.user_id
+        LEFT JOIN tags t
+          ON t.id = ct.tag_id
+        WHERE cu.user_id = ?
+        ORDER BY c.created_at DESC
+        `, [userId]);
             const customersMap = new Map();
             for (const row of rows) {
                 if (!customersMap.has(row.id)) {
@@ -330,10 +327,7 @@ class CustomerController {
                     });
                 }
                 if (row.tag_id) {
-                    customersMap
-                        .get(row.id)
-                        .tags
-                        .push({
+                    customersMap.get(row.id).tags.push({
                         id: row.tag_id,
                         name: row.tag_name,
                         color: row.tag_color

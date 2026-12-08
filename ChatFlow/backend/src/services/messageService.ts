@@ -1,7 +1,7 @@
 import pool from '../config/database';
 import { getIO } from '../socket';
 import { NotificationService } from './notificationService';
-import { IncomingMessageDTO } from '../models/Message'
+import { IncomingMessageDTO } from '../models/Message';
 import { checkConversationLimit } from './conversationLimitService';
 
 interface SendMessageDTO {
@@ -22,66 +22,42 @@ export const sendMessage = async ({
   try {
     await connection.beginTransaction();
 
-    // Verificar que la conversación y el cliente
-    // pertenezcan al usuario autenticado.
     const [conversations]: any = await connection.query(
       `
       SELECT c.id
       FROM conversations c
-      INNER JOIN customers cu
-        ON cu.id = c.customer_id
+      INNER JOIN customer_users cu
+        ON cu.customer_id = c.customer_id
+        AND cu.user_id = c.users_id
       WHERE c.id = ?
         AND c.users_id = ?
         AND c.customer_id = ?
         AND cu.user_id = ?
       LIMIT 1
       `,
-      [
-        conversationId,
-        userId,
-        customerId,
-        userId
-      ]
+      [conversationId, userId, customerId, userId]
     );
 
     if (!conversations.length) {
       throw new Error('CONVERSATION_NOT_FOUND');
     }
 
-    // Crear mensaje.
     const [result]: any = await connection.query(
       `
       INSERT INTO messages
-      (
-        content,
-        customer_id,
-        conversation_id,
-        direction
-      )
+        (content, customer_id, conversation_id, direction)
       VALUES (?, ?, ?, 'outgoing')
       `,
-      [
-        content,
-        customerId,
-        conversationId
-      ]
+      [content, customerId, conversationId]
     );
 
-    // Actualizar última actividad de la conversación.
     const [updateResult]: any = await connection.query(
       `
       UPDATE conversations
-      SET
-        last_message = ?,
-        last_message_at = NOW()
-      WHERE id = ?
-        AND users_id = ?
+      SET last_message = ?, last_message_at = NOW()
+      WHERE id = ? AND users_id = ?
       `,
-      [
-        content,
-        conversationId,
-        userId
-      ]
+      [content, conversationId, userId]
     );
 
     if (updateResult.affectedRows === 0) {
@@ -99,10 +75,7 @@ export const sendMessage = async ({
       created_at: new Date()
     };
 
-    // Socket.IO se ejecuta después del commit.
-    const io = getIO();
-
-    io.to(`conversation_${conversationId}`).emit(
+    getIO().to(`conversation_${conversationId}`).emit(
       'new_message',
       message
     );
@@ -112,7 +85,6 @@ export const sendMessage = async ({
   } catch (error) {
     await connection.rollback();
     throw error;
-
   } finally {
     connection.release();
   }
@@ -122,13 +94,11 @@ export const getMessagesByConversation = async (
   conversationId: number,
   userId: number
 ) => {
-  // Verificar que la conversación pertenezca al usuario.
   const [conversations]: any = await pool.query(
     `
     SELECT id
     FROM conversations
-    WHERE id = ?
-      AND users_id = ?
+    WHERE id = ? AND users_id = ?
     LIMIT 1
     `,
     [conversationId, userId]
@@ -138,7 +108,6 @@ export const getMessagesByConversation = async (
     throw new Error('CONVERSATION_NOT_FOUND');
   }
 
-  // Recuperar los mensajes.
   const [rows]: any = await pool.query(
     `
     SELECT *
@@ -153,10 +122,7 @@ export const getMessagesByConversation = async (
     return [];
   }
 
-  // Recuperar los adjuntos asociados a esos mensajes.
-  const messageIds = rows.map(
-    (message: any) => message.id
-  );
+  const messageIds = rows.map((message: any) => message.id);
 
   const [attachments]: any = await pool.query(
     `
@@ -173,7 +139,6 @@ export const getMessagesByConversation = async (
     [messageIds]
   );
 
-  // Agrupar adjuntos por mensaje.
   const attachmentsByMessage = new Map<number, any[]>();
 
   for (const attachment of attachments) {
@@ -193,7 +158,6 @@ export const getMessagesByConversation = async (
     });
   }
 
-  // Devolver cada mensaje con sus adjuntos.
   return rows.map((message: any) => ({
     ...message,
     attachments:
@@ -201,14 +165,10 @@ export const getMessagesByConversation = async (
   }));
 };
 
-
 export const markAsDelivered = async (
   messageId: number,
   userId: number
 ) => {
-
-  // Solo permite modificar mensajes
-  // pertenecientes a conversaciones del usuario
   const [result]: any = await pool.query(
     `
     UPDATE messages m
@@ -220,10 +180,7 @@ export const markAsDelivered = async (
     WHERE m.id = ?
       AND c.users_id = ?
     `,
-    [
-      messageId,
-      userId
-    ]
+    [messageId, userId]
   );
 
   if (result.affectedRows === 0) {
@@ -244,456 +201,254 @@ export const markAsDelivered = async (
     throw new Error('MESSAGE_NOT_FOUND');
   }
 
-  const conversationId = messages[0].conversation_id;
-
-  const io = getIO();
-
-  io.to(`conversation_${conversationId}`).emit(
+  getIO().to(`conversation_${messages[0].conversation_id}`).emit(
     'message_delivered',
-    {
-      messageId
-    }
+    { messageId }
   );
 };
 
-
 export const simulateIncoming = async (
-  {
-    content,
-    customerId,
-    conversationId
-  }: IncomingMessageDTO,
+  data: IncomingMessageDTO,
   userId: number
 ) => {
+  const content = String(data.content ?? '').trim();
+  const customerIdInput = Number(data.customerId);
+  const phone = typeof data.phone === 'string'
+    ? data.phone.trim()
+    : '';
+  const name = typeof data.name === 'string'
+    ? data.name.trim()
+    : '';
 
-  let conversation: any = null;
+  if (!content) {
+    throw new Error('INVALID_MESSAGE_CONTENT');
+  }
 
-  // Si se recibió un ID, buscar exclusivamente esa conversación.
-  if (conversationId) {
-    const [rows]: any = await pool.query(
-      `
-      SELECT
-        c.id,
-        c.users_id,
-        c.customer_id,
-        cu.user_id,
-        cu.name
-      FROM conversations c
-      INNER JOIN customers cu
-        ON cu.id = c.customer_id
-      WHERE c.id = ?
-        AND c.users_id = ?
-        AND c.customer_id = ?
-        AND cu.user_id = ?
-      LIMIT 1
-      `,
-      [
-        conversationId,
-        userId,
-        customerId,
-        userId
-      ]
+  if (
+    (!Number.isInteger(customerIdInput) || customerIdInput <= 0) &&
+    !phone
+  ) {
+    throw new Error('CUSTOMER_NOT_FOUND');
+  }
+
+  const connection = await pool.getConnection();
+
+  let message: any;
+  let conversationName = '';
+  let customerId = 0;
+  let conversationId = 0;
+
+  try {
+    await connection.beginTransaction();
+
+    // Validar que la cuenta exista.
+    const [userRows]: any = await connection.query(
+      `SELECT id FROM users WHERE id = ? LIMIT 1`,
+      [userId]
     );
 
-    if (!rows.length) {
-      throw new Error('CONVERSATION_NOT_FOUND');
+    if (!userRows.length) {
+      throw new Error('USER_NOT_FOUND');
     }
 
-    conversation = rows[0];
+    // Buscar el contacto globalmente por ID o por teléfono.
+    let customerRows: any[] = [];
 
-  } else {
+    if (Number.isInteger(customerIdInput) && customerIdInput > 0) {
+      const [rows]: any = await connection.query(
+        `
+        SELECT id, name, phone
+        FROM customers
+        WHERE id = ?
+        LIMIT 1
+        `,
+        [customerIdInput]
+      );
 
-    // Buscar si el cliente ya tiene una conversación.
-    const [rows]: any = await pool.query(
+      customerRows = rows;
+    } else {
+      const [rows]: any = await connection.query(
+        `
+        SELECT id, name, phone
+        FROM customers
+        WHERE phone = ?
+        ORDER BY id ASC
+        LIMIT 1
+        `,
+        [phone]
+      );
+
+      customerRows = rows;
+    }
+
+    // Si no existe, crear el contacto global.
+    if (!customerRows.length) {
+      if (!phone || !name) {
+        throw new Error('CUSTOMER_NOT_FOUND');
+      }
+
+      const [insertCustomer]: any = await connection.query(
+        `
+        INSERT INTO customers (name, phone)
+        VALUES (?, ?)
+        `,
+        [name, phone]
+      );
+
+      customerId = Number(insertCustomer.insertId);
+      conversationName = name;
+
+    } else {
+      customerId = Number(customerRows[0].id);
+      conversationName = customerRows[0].name;
+
+      // Si se recibe un nombre más actualizado, no lo sobreescribimos
+      // automáticamente: el contacto es compartido globalmente.
+    }
+
+    // Vincular el contacto con esta empresa si todavía no lo está.
+    const [associationRows]: any = await connection.query(
       `
-      SELECT
-        c.id,
-        c.users_id,
-        c.customer_id,
-        cu.user_id,
-        cu.name
-      FROM conversations c
-      INNER JOIN customers cu
-        ON cu.id = c.customer_id
-      WHERE c.users_id = ?
-        AND c.customer_id = ?
-        AND cu.user_id = ?
+      SELECT customer_id
+      FROM customer_users
+      WHERE customer_id = ? AND user_id = ?
       LIMIT 1
       `,
-      [
-        userId,
-        customerId,
-        userId
-      ]
+      [customerId, userId]
     );
 
-    if (rows.length) {
-      conversation = rows[0];
+    if (!associationRows.length) {
+      await connection.query(
+        `
+        INSERT INTO customer_users
+          (customer_id, user_id, status)
+        VALUES (?, ?, 'new')
+        `,
+        [customerId, userId]
+      );
+    }
+
+    // Si se indicó una conversación, debe pertenecer a esta cuenta
+    // y corresponder al mismo contacto.
+    if (data.conversationId) {
+      const [conversationRows]: any = await connection.query(
+        `
+        SELECT id
+        FROM conversations
+        WHERE id = ?
+          AND customer_id = ?
+          AND users_id = ?
+        LIMIT 1
+        `,
+        [data.conversationId, customerId, userId]
+      );
+
+      if (!conversationRows.length) {
+        throw new Error('CONVERSATION_NOT_FOUND');
+      }
+
+      conversationId = Number(conversationRows[0].id);
+
     } else {
+      const [existingRows]: any = await connection.query(
+        `
+        SELECT id
+        FROM conversations
+        WHERE customer_id = ?
+          AND users_id = ?
+        LIMIT 1
+        `,
+        [customerId, userId]
+      );
 
-      // No existe conversación: iniciar transacción.
-      const connection = await pool.getConnection();
+      if (existingRows.length) {
+        conversationId = Number(existingRows[0].id);
 
-      try {
-        await connection.beginTransaction();
-
-        // Bloquear al usuario y consultar el límite.
+      } else {
         const usage = await checkConversationLimit(
           connection,
           userId
         );
 
-        // Verificar que el cliente pertenezca al usuario.
-        const [customerRows]: any = await connection.query(
-          `
-          SELECT id, name
-          FROM customers
-          WHERE id = ?
-            AND user_id = ?
-          LIMIT 1
-          `,
-          [
-            customerId,
-            userId
-          ]
-        );
-
-        if (!customerRows.length) {
-          throw new Error('CUSTOMER_NOT_FOUND');
+        if (usage.reached) {
+          throw new Error('CONVERSATION_LIMIT_REACHED');
         }
 
-        // Repetir la búsqueda dentro de la transacción.
-        // Otra solicitud podría haber creado la conversación
-        // después de nuestra primera consulta.
-        const [existingRows]: any = await connection.query(
+        const [conversationResult]: any = await connection.query(
           `
-          SELECT id, users_id, customer_id
-          FROM conversations
-          WHERE users_id = ?
-            AND customer_id = ?
-          LIMIT 1
+          INSERT INTO conversations
+            (customer_id, users_id, last_message, last_message_at)
+          VALUES (?, ?, ?, NOW())
           `,
-          [
-            userId,
-            customerId
-          ]
+          [customerId, userId, content]
         );
 
-        if (existingRows.length) {
-          conversation = {
-            ...existingRows[0],
-            name: customerRows[0].name
-          };
-
-        } else {
-
-          if (usage.reached) {
-            throw new Error('CONVERSATION_LIMIT_REACHED');
-          }
-
-          const [insertResult]: any = await connection.query(
-            `
-            INSERT INTO conversations
-            (
-              customer_id,
-              users_id,
-              last_message,
-              last_message_at
-            )
-            VALUES (?, ?, ?, NOW())
-            `,
-            [
-              customerId,
-              userId,
-              content
-            ]
-          );
-
-          conversation = {
-            id: insertResult.insertId,
-            users_id: userId,
-            customer_id: customerId,
-            user_id: userId,
-            name: customerRows[0].name
-          };
-        }
-
-        await connection.commit();
-
-      } catch (error) {
-        await connection.rollback();
-        throw error;
-
-      } finally {
-        connection.release();
+        conversationId = Number(conversationResult.insertId);
       }
     }
-  }
 
-  // La conversación existe o acaba de crearse.
-  // Los mensajes de conversaciones existentes no consumen cupo.
-  const [result]: any = await pool.query(
-    `
-    INSERT INTO messages
-    (
-      content,
-      direction,
-      status,
-      customer_id,
-      conversation_id
-    )
-    VALUES (?, 'incoming', 'delivered', ?, ?)
-    `,
-    [
+    const [messageResult]: any = await connection.query(
+      `
+      INSERT INTO messages
+        (content, direction, status, customer_id, conversation_id)
+      VALUES (?, 'incoming', 'delivered', ?, ?)
+      `,
+      [content, customerId, conversationId]
+    );
+
+    await connection.query(
+      `
+      UPDATE conversations
+      SET last_message = ?, last_message_at = NOW()
+      WHERE id = ? AND users_id = ?
+      `,
+      [content, conversationId, userId]
+    );
+
+    await connection.query(
+      `
+      UPDATE customers
+      SET last_message_at = NOW()
+      WHERE id = ?
+      `,
+      [customerId]
+    );
+
+    message = {
+      id: Number(messageResult.insertId),
       content,
       customerId,
-      conversation.id
-    ]
-  );
+      conversationId,
+      direction: 'incoming',
+      status: 'delivered',
+      created_at: new Date(),
+      delivered_at: new Date()
+    };
 
-  const message = {
-    id: result.insertId,
-    content,
-    customerId,
-    conversationId: conversation.id,
-    direction: 'incoming',
-    status: 'delivered',
-    created_at: new Date(),
-    delivered_at: new Date()
-  };
+    await connection.commit();
 
-  // Actualizar última actividad.
-  await pool.query(
-    `
-    UPDATE conversations
-    SET
-      last_message = ?,
-      last_message_at = NOW()
-    WHERE id = ?
-      AND users_id = ?
-    `,
-    [
-      content,
-      conversation.id,
-      userId
-    ]
-  );
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 
-  // Socket.IO.
-  const io = getIO();
-
-  io.to(`conversation_${conversation.id}`).emit(
+  // Emitir y notificar una vez confirmada la transacción.
+  getIO().to(`conversation_${conversationId}`).emit(
     'new_message',
     message
   );
 
-  // Notificación.
   const notificationService = new NotificationService();
 
   await notificationService.create(
     userId,
     'Nuevo mensaje',
-    `${conversation.name} te envio un mensaje.`,
+    `${conversationName} te envió un mensaje.`,
     'message',
     customerId
   );
 
   return message;
 };
-
-
-/*
-export const simulateIncoming = async (
-  {
-    content,
-    customerId,
-    conversationId
-  }: IncomingMessageDTO,
-  userId: number
-) => {
-
-  // Buscar conversación existente.
-  let conversations: any[];
-
-  if (conversationId) {
-    const [rows]: any = await pool.query(
-      `
-      SELECT
-        c.id,
-        c.users_id,
-        cu.user_id,
-        cu.name
-      FROM conversations c
-      INNER JOIN customers cu
-        ON cu.id = c.customer_id
-      INNER JOIN users u
-        ON u.id = c.users_id
-      WHERE c.id = ?
-        AND c.users_id = ?
-        AND c.customer_id = ?
-        AND cu.user_id = ?
-      LIMIT 1
-      `,
-      [
-        conversationId,
-        userId,
-        customerId,
-        userId
-      ]
-    );
-
-    conversations = rows;
-  } else {
-    const [rows]: any = await pool.query(
-      `
-      SELECT
-        c.id,
-        c.users_id,
-        cu.user_id,
-        cu.name
-      FROM conversations c
-      INNER JOIN customers cu
-        ON cu.id = c.customer_id
-      INNER JOIN users u
-        ON u.id = c.users_id
-      WHERE c.users_id = ?
-        AND c.customer_id = ?
-        AND cu.user_id = ?
-      LIMIT 1
-      `,
-      [
-        userId,
-        customerId,
-        userId
-      ]
-    );
-
-    conversations = rows;
-  }
-
-  // Si no existe conversación, crearla.
-  if (!conversations.length) {
-
-    // Verificar que el cliente pertenezca al usuario.
-    const [customers]: any = await pool.query(
-      `
-      SELECT id, name
-      FROM customers
-      WHERE id = ?
-        AND user_id = ?
-      LIMIT 1
-      `,
-      [
-        customerId,
-        userId
-      ]
-    );
-
-    if (!customers.length) {
-      throw new Error('CUSTOMER_NOT_FOUND');
-    }
-
-    const [conversationResult]: any = await pool.query(
-      `
-      INSERT INTO conversations
-      (
-        customer_id,
-        users_id,
-        last_message,
-        last_message_at
-      )
-      VALUES (?, ?, ?, NOW())
-      `,
-      [
-        customerId,
-        userId,
-        content
-      ]
-    );
-
-    conversations = [
-      {
-        id: conversationResult.insertId,
-        users_id: userId,
-        user_id: userId,
-        name: customers[0].name
-      }
-    ];
-  }
-
-  const conversation = conversations[0];
-
-  const nombre = conversation.name;
-
-  const [result]: any = await pool.query(
-    `
-    INSERT INTO messages
-    (
-      content,
-      direction,
-      status,
-      customer_id,
-      conversation_id
-    )
-    VALUES (?, 'incoming', 'delivered', ?, ?)
-    `,
-    [
-      content,
-      customerId,
-      conversation.id
-    ]
-  );
-
-  const message = {
-    id: result.insertId,
-    content,
-    customerId,
-    conversationId: conversation.id,
-    direction: 'incoming',
-    status: 'delivered',
-    created_at: new Date(),
-    delivered_at: new Date()
-  };
-
-  // Actualizar última actividad de la conversación.
-  await pool.query(
-    `
-    UPDATE conversations
-    SET
-      last_message = ?,
-      last_message_at = NOW()
-    WHERE id = ?
-      AND users_id = ?
-    `,
-    [
-      content,
-      conversation.id,
-      userId
-    ]
-  );
-
-  // Enviar mensaje por Socket.IO.
-  const io = getIO();
-
-  io.to(`conversation_${conversation.id}`).emit(
-    'new_message',
-    message
-  );
-
-  // Crear notificación.
-  const notificationService =
-    new NotificationService();
-
-  const mensaje =
-    `${nombre} te envio un mensaje.`;
-
-  await notificationService.create(
-    userId,
-    'Nuevo mensaje',
-    mensaje,
-    'message',
-    customerId
-  );
-
-  return message;
-};*/
