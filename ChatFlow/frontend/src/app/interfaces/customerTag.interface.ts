@@ -1,7 +1,8 @@
 export interface CustomerTag {
-  id: number;
+  id: string;
   customerId: number;
-  tagId: number;
+  tagId: string;
+
   tag: {
     name: string;
     color: string;

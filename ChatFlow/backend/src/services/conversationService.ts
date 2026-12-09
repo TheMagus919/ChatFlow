@@ -8,25 +8,33 @@ const conversationSelect = `
     c.users_id,
     c.last_message,
     c.last_message_at,
-    cu.id AS customerIdData,
-    cu.name,
-    cu.phone,
-    cu.status,
-    cu.avatar
+
+    customer.id AS customerIdData,
+    customer.name,
+    customer.phone,
+    customer.avatar,
+
+    cu.status
+
   FROM conversations c
-  INNER JOIN customers cu
-    ON cu.id = c.customer_id
-  INNER JOIN customer_users customerUser
-    ON customerUser.customer_id = c.customer_id
-    AND customerUser.user_id = c.users_id
+
+  INNER JOIN customers customer
+    ON customer.id = c.customer_id
+
+  INNER JOIN customer_users cu
+    ON cu.customer_id = c.customer_id
+    AND cu.user_id = c.users_id
 `;
 
 const mapConversation = (row: any) => ({
   id: row.id,
   customerId: row.customer_id,
   userId: row.users_id,
+  user_id: row.users_id,
+  status: row.status,
   last_message: row.last_message,
   last_message_at: row.last_message_at,
+
   customer: {
     id: row.customerIdData,
     name: row.name,
@@ -110,7 +118,10 @@ export const createConversation = async ({
       return mapConversation(existingRows[0]);
     }
 
-    const usage = await checkConversationLimit(connection, userId);
+    const usage = await checkConversationLimit(
+      connection,
+      userId
+    );
 
     if (usage.reached) {
       throw new Error('CONVERSATION_LIMIT_REACHED');
@@ -139,11 +150,13 @@ export const createConversation = async ({
     }
 
     await connection.commit();
+
     return mapConversation(newRows[0]);
 
   } catch (error) {
     await connection.rollback();
     throw error;
+
   } finally {
     connection.release();
   }

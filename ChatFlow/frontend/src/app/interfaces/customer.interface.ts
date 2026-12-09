@@ -1,3 +1,5 @@
+import { CustomerTag } from "./customerTag.interface";
+
 export interface Customer {
   id: number;
   name: string;
@@ -8,13 +10,5 @@ export interface Customer {
   created_at?: string;
   updated_at?: string;
   avatar?: string;
-  customerTags?: {
-    id: number;
-    customerId: number;
-    tagId: number;
-    tag: {
-      name: string;
-      color: string;
-    };
-  }[];
+  customerTags?: CustomerTag[];
 }

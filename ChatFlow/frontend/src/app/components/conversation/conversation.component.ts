@@ -54,7 +54,7 @@ implements OnInit, OnDestroy {
 
   showTagsModal = false;
 
-  customerTags: number[] = [];
+  customerTags: string[] = [];
 
   availableTags: any[] = [];
 
@@ -694,58 +694,7 @@ createConversation(customerId: number): void {
       });
 
   }
-/*
-  listenSocketMessages(): void {
 
-    this.chatService.onNewMessage(
-
-      (message: Message) => {
-
-        if (
-          this.selectedConversation &&
-          message.conversationId ===
-          this.selectedConversation.id
-        ) {
-
-          const exists =
-            this.messages.some(
-              m => m.id === message.id
-            );
-
-          if (!exists) {
-
-            this.messages = [
-              ...this.messages,
-              {
-                ...message,
-
-                customerId:
-                  (message as any).customerId ||
-                  (message as any).customer_id,
-
-                conversationId:
-                  (message as any).conversationId ||
-                  (message as any).conversation_id,
-
-                created_at:
-                  message.created_at
-                  ? new Date(message.created_at)
-                  : new Date()
-              }
-            ];
-            this.cdr.detectChanges();
-            this.scrollToBottom();
-
-          }
-
-        }
-
-      }
-
-    );
-
-  }
-*/
   listenSocketMessages(): void {
     this.chatService.onNewMessage(
 
@@ -861,26 +810,18 @@ createConversation(customerId: number): void {
 }
 //TAGS
 loadTags(): void {
-
-  this.tagService.getAll()
-    .subscribe({
-      next: (res: any) => {
-
-        console.log('RAW TAG RESPONSE:', res);
-
-        this.availableTags = (res.data ?? res ?? []).map((t: any) => ({
-          ...t,
-          id: Number(t.id)
-        }));
-
-        console.log('Available tags parsed:', this.availableTags);
-      },
-
-      error: (err) => {
-        console.error('Error loading tags:', err);
-        this.availableTags = [];
-      }
-    });
+  this.tagService.getAll().subscribe({
+    next: (res: any) => {
+      this.availableTags = (res.data ?? res ?? []).map((t: any) => ({
+        ...t,
+        id: String(t.id)
+      }));
+    },
+    error: (err) => {
+      console.error('Error loading tags:', err);
+      this.availableTags = [];
+    }
+  });
 }
 
 changeStatus(
@@ -919,7 +860,6 @@ changeStatus(
 }
 
 openTagsModal(): void {
-
   if (!this.selectedConversation) return;
 
   this.showMenu = false;
@@ -927,141 +867,96 @@ openTagsModal(): void {
 
   this.tagService.getAll().subscribe({
     next: (res: any) => {
-
       this.availableTags = (res.data ?? res ?? []).map((t: any) => ({
         ...t,
-        id: Number(t.id)
+        id: String(t.id)
       }));
 
       this.customerService
         .getCustomerTags(this.selectedConversation!.customerId)
         .subscribe({
-
           next: (tags: any[]) => {
-
             this.customerTags = tags.map(
-              (t: any) => Number(t.id)
+              (t: any) => String(t.id)
             );
 
             this.cdr.detectChanges();
-
           },
-
           error: err => {
-            console.error(err);
+            console.error('Error loading customer tags:', err);
           }
-
         });
-
     },
-
     error: err => {
-      console.error(err);
+      console.error('Error loading available tags:', err);
     }
-
   });
-
 }
 
-toggleTag(tagId: number): void {
+toggleTag(tagId: string): void {
+  const id = String(tagId);
 
-  const id = Number(tagId);
-  const exists =
-    this.customerTags.includes(id);
+  const exists = this.customerTags.includes(id);
 
   if (exists) {
-
-    this.customerTags =
-      this.customerTags.filter(
-        t => t !== id
-      );
-
+    this.customerTags = this.customerTags.filter(
+      t => t !== id
+    );
   } else {
-
     this.customerTags = [
       ...this.customerTags,
       id
     ];
-
   }
 
   this.saveTags();
-
 }
 
 saveTags(): void {
-
   if (!this.selectedConversation) return;
 
   this.customerService.updateTags(
-
     this.selectedConversation.customerId,
-
-    this.customerTags.map(String)
-
+    this.customerTags
   ).subscribe({
-
     next: () => {
-
       this.loadCustomerTags();
-
     },
-
     error: err => {
-
-      console.error(err);
-
+      console.error('Error saving customer tags:', err);
     }
-
   });
-
 }
 
 loadCustomerTags(): void {
-
   if (!this.selectedConversation) return;
 
   this.customerService
-    .getCustomerTags(
-      this.selectedConversation.customerId
-    )
+    .getCustomerTags(this.selectedConversation.customerId)
     .subscribe({
-
       next: (tags: any[]) => {
+        const formatted = tags.map((t: any) => ({
+          id: String(t.id),
+          customerId: this.selectedConversation!.customerId,
+          tagId: String(t.id),
+          tag: {
+            name: t.name,
+            color: t.color
+          }
+        }));
 
-        const formatted = tags.map(
-          (t: any) => ({
-            id: t.id,
-            customerId:
-              this.selectedConversation!.customerId,
-            tagId: Number(t.id),
-            tag: {
-              name: t.name,
-              color: t.color
-            }
-          })
+        this.selectedConversation!.customer.customerTags = formatted;
+
+        this.customerTags = formatted.map(
+          t => t.tagId
         );
 
-        this.selectedConversation!.customer.customerTags =
-          formatted;
-
-        this.customerTags =
-          formatted.map(
-            t => t.tagId
-          );
-
         this.cdr.detectChanges();
-
       },
-
       error: err => {
-
-        console.error(err);
-
+        console.error('Error refreshing customer tags:', err);
       }
-
     });
-
 }
 
 getStatusLabel(status: string): string {

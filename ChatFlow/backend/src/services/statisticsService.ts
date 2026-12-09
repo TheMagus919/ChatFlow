@@ -8,6 +8,7 @@ interface DashboardStats {
   lostCustomers: number;
   closedCustomers: number;
   conversionRate: number;
+
   customers: Array<{
     status: string;
     created_at: Date;
@@ -22,12 +23,15 @@ export const getDashboardStats = async (
   const [customers] = await pool.query(
     `
     SELECT
-      status,
-      created_at,
-      updated_at
-    FROM customers
-    WHERE user_id = ?
-    ORDER BY created_at DESC
+      cu.status,
+      cu.created_at,
+      cu.updated_at
+
+    FROM customer_users cu
+
+    WHERE cu.user_id = ?
+
+    ORDER BY cu.created_at DESC
     `,
     [userId]
   ) as [
@@ -63,7 +67,9 @@ export const getDashboardStats = async (
 
   const conversionRate =
     totalCustomers > 0
-      ? Number(((wonCustomers / totalCustomers) * 100).toFixed(2))
+      ? Number(
+          ((wonCustomers / totalCustomers) * 100).toFixed(2)
+        )
       : 0;
 
   return {

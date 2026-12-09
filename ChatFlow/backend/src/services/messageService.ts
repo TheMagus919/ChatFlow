@@ -328,6 +328,19 @@ export const simulateIncoming = async (
       );
     }
 
+    // Si un cliente que ya había comprado vuelve a escribir,
+    // reabrimos su oportunidad comercial.
+    await connection.query(
+      `
+      UPDATE customer_users
+      SET status = 'in_conversation'
+      WHERE customer_id = ?
+        AND user_id = ?
+        AND status = 'won'
+      `,
+      [customerId, userId]
+    );
+
     // Si se indicó una conversación, debe pertenecer a esta cuenta
     // y corresponder al mismo contacto.
     if (data.conversationId) {

@@ -8,12 +8,15 @@ const database_1 = __importDefault(require("../config/database"));
 const getDashboardStats = async (userId) => {
     const [customers] = await database_1.default.query(`
     SELECT
-      status,
-      created_at,
-      updated_at
-    FROM customers
-    WHERE user_id = ?
-    ORDER BY created_at DESC
+      cu.status,
+      cu.created_at,
+      cu.updated_at
+
+    FROM customer_users cu
+
+    WHERE cu.user_id = ?
+
+    ORDER BY cu.created_at DESC
     `, [userId]);
     const totalCustomers = customers.length;
     const newCustomers = customers.filter(customer => customer.status === 'new').length;
